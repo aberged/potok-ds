@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="sr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="description" content="Potok je live-room arena u kojoj ribice iz iste grupe sakupljaju kapi i takmiče se na rang listi.">
+  <link rel="stylesheet" href="/src/style.css">
+  <title>Potok — živi tok</title>
+</head>
+<body>
+  <div class="app-main" id="app">
+    <div id="scene-host" class="scene-host" aria-hidden="true"></div>
+    <div class="scene-vignette" aria-hidden="true"></div>
+
+    <section id="start-screen" class="start-screen" aria-labelledby="game-title">
+      <div class="start-card">
+        <div class="brand-row">
+          <div class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 80 64" fill="none">
+              <path d="M10 32c11-17 33-21 48-10l13-10v40L58 42C43 53 21 49 10 32Z" fill="currentColor"/>
+              <circle cx="50" cy="27" r="3.4" fill="#083638"/>
+              <path d="M30 20 35 32 30 44" stroke="rgba(5,50,51,.25)" stroke-width="3" stroke-linecap="round"/>
+            </svg>
+          </div>
+          <div>
+            <p class="eyebrow">live room igra</p>
+            <h1 id="game-title">POTOK</h1>
+          </div>
+        </div>
+
+        <p class="tagline">Mala ribica, velika struja.</p>
+
+        <div class="room-line">
+          <span class="live-dot" aria-hidden="true"></span>
+          <span id="group-name">Učitavam grupu…</span>
+          <span class="room-separator" aria-hidden="true">/</span>
+          <span class="muted">jedan tok za sve</span>
+        </div>
+
+        <p class="start-copy">
+          Svi članovi ove grupe dele istu arenu. Sakupljaj svetlucave kapi, izbegavaj kamenje i popni se na vrh živog poretka.
+        </p>
+
+        <div class="start-actions">
+          <button id="btn-join" class="primary-btn" type="button" disabled>Povezujem…</button>
+        </div>
+        <p id="start-status" class="start-status" role="status" aria-live="polite"></p>
+
+        <div class="hof-block">
+          <div class="section-head">
+            <span>Hall of fame</span>
+            <span class="muted">najbolji rezultati</span>
+          </div>
+          <div id="hof-start" class="hof-list">
+            <p class="hof-empty">Učitavam rezultate…</p>
+          </div>
+        </div>
+
+        <div class="start-footer">
+          <span class="desktop-hint">WASD / strelice</span>
+          <span class="touch-hint">povuci joystick</span>
+          <span aria-hidden="true">·</span>
+          <span>obična kap +1</span>
+          <span aria-hidden="true">·</span>
+          <span>zlatna +5</span>
+        </div>
+      </div>
+    </section>
+
+    <div id="hud" class="hud is-hidden" aria-hidden="true">
+      <header class="topbar">
+        <div class="mini-brand">
+          <span class="mini-mark" aria-hidden="true">
+            <svg viewBox="0 0 80 64" fill="none">
+              <path d="M10 32c11-17 33-21 48-10l13-10v40L58 42C43 53 21 49 10 32Z" fill="currentColor"/>
+              <circle cx="50" cy="27" r="3.4" fill="#083638"/>
+            </svg>
+          </span>
+          <span>POTOK</span>
+        </div>
+
+        <div class="room-pill">
+          <span class="live-dot" aria-hidden="true"></span>
+          <span id="hud-room">Grupa</span>
+          <span class="room-separator" aria-hidden="true">/</span>
+          <span id="hud-players">1 u toku</span>
+        </div>
+
+        <div class="topbar-actions">
+          <button id="btn-board" class="icon-btn board-toggle" type="button" aria-label="Prikaži rang listu" aria-expanded="false">
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M5 19V9m7 10V5m7 14v-7" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+            </svg>
+          </button>
+          <button id="btn-fullscreen" class="icon-btn" type="button" aria-label="Ceo ekran">
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </button>
+          <button id="btn-leave" class="leave-btn" type="button">Izađi</button>
+        </div>
+      </header>
+
+      <div class="score-card">
+        <span class="score-label">tvoj skor</span>
+        <strong id="hud-score">0</strong>
+        <div class="score-meta">
+          <span id="hud-time">00:00</span>
+          <span id="hud-rank">1. mesto</span>
+        </div>
+      </div>
+
+      <aside id="leaderboard" class="leaderboard">
+        <div class="section-head">
+          <span>U toku</span>
+          <span id="hud-players-2" class="muted">1</span>
+        </div>
+        <ol id="leader-list" class="leader-list"></ol>
+      </aside>
+
+      <div id="joystick" class="joystick" aria-hidden="true">
+        <div class="joystick-ring"></div>
+        <div id="joystick-knob" class="joystick-knob"></div>
+      </div>
+
+      <div class="game-hint">
+        <span class="desktop-hint">WASD ili strelice</span>
+        <span class="touch-hint">povuci joystick</span>
+      </div>
+    </div>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  </div>
+  <script src="/src/main.ts" type="module"></script>
+</body>
+</html>

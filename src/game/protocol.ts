@@ -1,0 +1,138 @@
+import { WORLD } from './config';
+
+export type LiveStateMessage = {
+  t: 's';
+  r: string;
+  x: number;
+  z: number;
+  h: number;
+  s: number;
+};
+
+export type LiveTakeMessage = {
+  t: 'k';
+  r: string;
+  a: number;
+};
+
+export type LiveMsg = LiveStateMessage | LiveTakeMessage;
+
+export type RemoteSnapshot = {
+  at: number;
+  x: number;
+  z: number;
+  h: number;
+};
+
+export type SampledPosition = {
+  x: number;
+  z: number;
+  h: number;
+};
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function finiteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
+
+export function normalizeHeading(value: number): number {
+  const turn = Math.PI * 2;
+  return ((value % turn) + turn) % turn;
+}
+
+export function shortestAngleDelta(from: number, to: number): number {
+  const turn = Math.PI * 2;
+  return ((((to - from + Math.PI) % turn) + turn) % turn) - Math.PI;
+}
+
+export function lerpAngle(from: number, to: number, alpha: number): number {
+  return normalizeHeading(from + shortestAngleDelta(from, to) * alpha);
+}
+
+export function parseLiveMessage(value: unknown): LiveMsg | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  const runId = value.r;
+  if (typeof runId !== 'string' || runId.length < 1 || runId.length > 64) {
+    return null;
+  }
+
+  if (value.t === 's') {
+    if (!finiteNumber(value.x) || !finiteNumber(value.z) || !finiteNumber(value.h) || !finiteNumber(value.s)) {
+      return null;
+    }
+
+    return {
+      t: 's',
+      r: runId,
+      x: clamp(value.x, -WORLD.playX - 2, WORLD.playX + 2),
+      z: clamp(value.z, -WORLD.playZ - 2, WORLD.playZ + 2),
+      h: normalizeHeading(value.h),
+      s: Math.round(clamp(value.s, 0, WORLD.maxScore)),
+    };
+  }
+
+  if (value.t === 'k') {
+    if (!finiteNumber(value.a)) {
+      return null;
+    }
+
+    return {
+      t: 'k',
+      r: runId,
+      a: Math.round(clamp(value.a, 0, 63)),
+    };
+  }
+
+  return null;
+}
+
+export function sampleSnapshots(
+  snapshots: readonly RemoteSnapshot[],
+  renderAt: number,
+): SampledPosition | null {
+  if (snapshots.length === 0) {
+    return null;
+  }
+
+  const first = snapshots[0];
+  const last = snapshots[snapshots.length - 1];
+  if (!first || !last) {
+    return null;
+  }
+
+  if (renderAt <= first.at) {
+    return { x: first.x, z: first.z, h: first.h };
+  }
+
+  if (renderAt >= last.at) {
+    return { x: last.x, z: last.z, h: last.h };
+  }
+
+  for (let index = 1; index < snapshots.length; index += 1) {
+    const after = snapshots[index];
+    const before = snapshots[index - 1];
+    if (!after || !before || renderAt > after.at) {
+      continue;
+    }
+
+    const span = after.at - before.at;
+    const alpha = span > 0 ? (renderAt - before.at) / span : 1;
+    return {
+      x: before.x + (after.x - before.x) * alpha,
+      z: before.z + (after.z - before.z) * alpha,
+      h: lerpAngle(before.h, after.h, alpha),
+    };
+  }
+
+  return { x: last.x, z: last.z, h: last.h };
+}

@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-labelledby="potok-app-title">
+  <title id="potok-app-title">Potok — ikona aplikacije</title>
+  <defs>
+    <linearGradient id="badge" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#106A67"/>
+      <stop offset=".52" stop-color="#084446"/>
+      <stop offset="1" stop-color="#042A2C"/>
+    </linearGradient>
+    <radialGradient id="glow" cx=".3" cy=".2" r=".9">
+      <stop offset="0" stop-color="#C8FFF4" stop-opacity=".24"/>
+      <stop offset="1" stop-color="#C8FFF4" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="fishGrad" gradientUnits="userSpaceOnUse" x1="230" y1="172" x2="250" y2="330">
+      <stop offset="0" stop-color="#E2FFF9"/>
+      <stop offset=".42" stop-color="#8FF6E4"/>
+      <stop offset="1" stop-color="#45C3B0"/>
+    </linearGradient>
+    <linearGradient id="dropGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFEFC0"/>
+      <stop offset="1" stop-color="#FFC94F"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1024" height="1024" fill="url(#badge)"/>
+  <rect width="1024" height="1024" fill="url(#glow)"/>
+  <g fill="none" stroke="#8FF6E4">
+    <circle cx="512" cy="512" r="376" stroke-opacity=".06" stroke-width="4"/>
+    <circle cx="512" cy="512" r="320" stroke-opacity=".035" stroke-width="4"/>
+  </g>
+
+  <g transform="translate(512 512) scale(1.8) translate(-256 -256)">
+    <g fill="none" stroke="#8FF6E4" stroke-linecap="round">
+      <path d="M24 334c58-26 108 22 168 6s96-42 154-24 86 26 142 8" stroke-opacity=".16" stroke-width="9"/>
+      <path d="M24 376c64-24 116 20 176 4s94-38 150-22 84 24 138 8" stroke-opacity=".09" stroke-width="7"/>
+      <path d="M54 166c50-18 92 14 140 4s82-30 132-16" stroke-opacity=".08" stroke-width="6"/>
+    </g>
+    <g>
+      <path d="M150 218C128 204 104 194 76 190C94 222 94 278 76 310C104 306 128 296 150 282Z" fill="url(#fishGrad)"/>
+      <path d="M150 218C186 184 268 176 334 200C368 212 390 232 400 250C390 268 368 288 334 300C268 324 186 316 150 282C142 262 142 238 150 218Z" fill="url(#fishGrad)"/>
+      <path d="M238 180C252 154 286 148 310 162C294 170 280 180 270 192Z" fill="#6FE0CB"/>
+      <path d="M300 286C292 306 276 318 258 318C272 306 284 294 290 280Z" fill="#5ED5C1" opacity=".9"/>
+      <path d="M306 208C294 232 294 268 306 292" fill="none" stroke="#073437" stroke-opacity=".28" stroke-width="9" stroke-linecap="round"/>
+      <circle cx="354" cy="236" r="12.5" fill="#04282A"/>
+      <circle cx="358" cy="232" r="4.2" fill="#F7F3E7" opacity=".85"/>
+    </g>
+    <path d="M398 104C398 104 424 144 424 164A26 26 0 1 1 372 164C372 144 398 104 398 104Z" fill="url(#dropGrad)"/>
+    <path d="M386 150C384 158 384 168 388 176" fill="none" stroke="#FFF6D8" stroke-opacity=".75" stroke-width="5" stroke-linecap="round"/>
+  </g>
+</svg>

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="potok-favicon-title">
+  <title id="potok-favicon-title">Potok — favicon</title>
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="#083F41"/>
+  <path d="M18 32c3-8 13-11 20-7 4 2 7 4 9 7-2 3-5 5-9 7-7 4-17 1-20-7Z" fill="#8FF6E4"/>
+  <path d="M18 32c-3-3-6-5-9-6 2 4 2 8 0 12 3-1 6-3 9-6Z" fill="#8FF6E4"/>
+  <circle cx="40" cy="29" r="2.2" fill="#04282A"/>
+</svg>

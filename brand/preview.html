@@ -1,0 +1,370 @@
+<!doctype html>
+<html lang="sr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Potok — logo i brend</title>
+  <style>
+    :root {
+      --deep: #042a2c;
+      --deep-2: #062f31;
+      --teal: #0d5051;
+      --mint: #8ff6e4;
+      --mint-soft: #7ff6c9;
+      --cream: #f7f3e7;
+      --gold: #ffd77a;
+      --line: rgba(174, 255, 238, .16);
+      --panel: rgba(4, 36, 37, .72);
+      --muted: #a9d8cd;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      color: var(--cream);
+      background:
+        radial-gradient(circle at 50% 0%, #0d5051 0%, #062f31 46%, #042a2c 100%);
+      font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .wrap {
+      width: min(1120px, calc(100% - 40px));
+      margin: 0 auto;
+    }
+
+    header.wrap { padding: 64px 0 28px; }
+
+    .kicker {
+      margin: 0 0 10px;
+      color: var(--mint);
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: .22em;
+      text-transform: uppercase;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: clamp(42px, 7vw, 72px);
+      font-weight: 850;
+      letter-spacing: .02em;
+      line-height: .95;
+    }
+
+    h1 span {
+      color: var(--mint);
+      font-size: .34em;
+      font-weight: 650;
+      letter-spacing: .18em;
+      text-transform: uppercase;
+      vertical-align: middle;
+      margin-left: 14px;
+    }
+
+    .lead {
+      max-width: 640px;
+      margin: 18px 0 0;
+      color: #c8e7df;
+      font-size: 15px;
+      line-height: 1.65;
+    }
+
+    main.wrap { padding-bottom: 40px; }
+
+    .card {
+      padding: 28px;
+      border: 1px solid var(--line);
+      border-radius: 26px;
+      background: var(--panel);
+      box-shadow: 0 24px 60px rgba(0, 15, 16, .28);
+      margin-bottom: 22px;
+    }
+
+    .card.light {
+      color: #073437;
+      background: var(--cream);
+      border-color: rgba(7, 52, 55, .12);
+    }
+
+    .hero {
+      display: grid;
+      place-items: center;
+      min-height: 280px;
+      background:
+        radial-gradient(circle at 20% 10%, rgba(143, 246, 228, .12), transparent 50%),
+        linear-gradient(150deg, rgba(12, 62, 61, .82), rgba(3, 31, 32, .9));
+    }
+
+    .hero img { width: min(760px, 100%); height: auto; }
+
+    .grid { display: grid; gap: 22px; margin-bottom: 22px; }
+    .grid.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+    .grid .card { margin-bottom: 0; }
+
+    h2 {
+      margin: 0 0 4px;
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: .2em;
+      text-transform: uppercase;
+      color: var(--mint);
+    }
+
+    .card.light h2 { color: var(--teal); }
+
+    .note {
+      margin: 0 0 22px;
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.55;
+    }
+
+    .card.light .note { color: rgba(7, 52, 55, .66); }
+
+    .sizes {
+      display: flex;
+      align-items: flex-end;
+      gap: 26px;
+      flex-wrap: wrap;
+      margin-top: 18px;
+    }
+
+    .size { text-align: center; }
+    .size img { display: block; margin: 0 auto 8px; }
+    .size span { color: var(--muted); font-size: 10px; letter-spacing: .08em; }
+    .card.light .size span { color: rgba(7, 52, 55, .55); }
+
+    .mark-192 { width: 192px; height: 192px; }
+    .mark-96 { width: 96px; height: 96px; }
+    .mark-48 { width: 48px; height: 48px; }
+    .mark-32 { width: 32px; height: 32px; }
+
+    .stack { display: grid; place-items: center; gap: 18px; }
+    .stack img { width: min(340px, 80%); height: auto; }
+
+    .wordmark img { width: min(380px, 100%); height: auto; }
+
+    .row {
+      display: flex;
+      align-items: center;
+      gap: 22px;
+      flex-wrap: wrap;
+      margin-top: 18px;
+    }
+
+    .app-icon { width: 148px; height: 148px; border-radius: 32px; overflow: hidden; box-shadow: 0 18px 40px rgba(0, 15, 16, .35); }
+    .app-icon img { width: 100%; height: 100%; display: block; }
+    .favicon { width: 64px; height: 64px; }
+    .social img { width: 100%; height: auto; border-radius: 18px; display: block; }
+
+    .swatches {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+      gap: 12px;
+      margin-top: 18px;
+    }
+
+    .swatch {
+      padding: 12px;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: rgba(1, 24, 25, .32);
+    }
+
+    .swatch i {
+      display: block;
+      height: 54px;
+      border-radius: 9px;
+      margin-bottom: 10px;
+      border: 1px solid rgba(255, 255, 255, .14);
+    }
+
+    .swatch b { display: block; font-size: 12px; font-weight: 700; }
+    .swatch code { color: var(--muted); font-size: 11px; }
+
+    .rules {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 18px;
+      margin-top: 18px;
+    }
+
+    .rule {
+      padding: 16px;
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      background: rgba(1, 24, 25, .3);
+    }
+
+    .rule h3 {
+      margin: 0 0 10px;
+      font-size: 11px;
+      letter-spacing: .14em;
+      text-transform: uppercase;
+    }
+
+    .rule ul { margin: 0; padding-left: 18px; color: #c8e7df; font-size: 13px; line-height: 1.7; }
+    .rule.no ul { color: #ffc9bb; }
+
+    table { width: 100%; border-collapse: collapse; margin-top: 14px; font-size: 13px; }
+    th, td { padding: 10px 8px; text-align: left; border-bottom: 1px solid rgba(174, 255, 238, .1); vertical-align: top; }
+    th { color: var(--mint); font-size: 10px; letter-spacing: .14em; text-transform: uppercase; }
+    td code { color: var(--mint); font-size: 12px; }
+
+    footer {
+      width: min(1120px, calc(100% - 40px));
+      margin: 0 auto;
+      padding: 10px 0 56px;
+      color: rgba(194, 233, 225, .6);
+      font-size: 11px;
+      line-height: 1.6;
+    }
+
+    @media (max-width: 760px) {
+      .grid.two { grid-template-columns: 1fr; }
+      .rules { grid-template-columns: 1fr; }
+      .card { padding: 20px; border-radius: 20px; }
+      h1 span { display: block; margin: 8px 0 0; }
+    }
+  </style>
+</head>
+<body>
+  <header class="wrap">
+    <p class="kicker">potok-ds / brand</p>
+    <h1>Potok <span>živi tok</span></h1>
+    <p class="lead">
+      Logo za live-room igru u kojoj članovi grupe plivaju kroz isti tok, sakupljaju kapi
+      i takmiče se na živoj rang listi. Znak spaja ribicu, tok i zlatnu kap — tri stvari
+      koje igrač vidi u prvih pet sekundi.
+    </p>
+  </header>
+
+  <main class="wrap">
+    <section class="card hero">
+      <img src="potok-logo-horizontal.svg" alt="Potok — horizontalni logo">
+    </section>
+
+    <div class="grid two">
+      <section class="card">
+        <h2>Znak</h2>
+        <p class="note">Ribica gleda desno, u smeru toka. Kap iznad glave je poen; zlatna je retka i vredi pet.</p>
+        <div class="sizes">
+          <div class="size"><img class="mark-192" src="potok-mark.svg" alt=""><span>192 px</span></div>
+          <div class="size"><img class="mark-96" src="potok-mark.svg" alt=""><span>96 px</span></div>
+          <div class="size"><img class="mark-48" src="potok-mark.svg" alt=""><span>48 px</span></div>
+          <div class="size"><img class="mark-32" src="potok-mark.svg" alt=""><span>32 px</span></div>
+        </div>
+      </section>
+
+      <section class="card light">
+        <h2>Na svetlom</h2>
+        <p class="note">Jednobojna verzija za dokumente, štampu i svetle površine.</p>
+        <div class="row">
+          <img class="mark-96" src="potok-mark-mono-on-light.svg" alt="">
+          <img class="mark-48" src="potok-mark-mono-on-light.svg" alt="">
+          <img src="potok-logo-horizontal-on-light.svg" alt="" style="width: min(360px, 100%); height: auto;">
+        </div>
+      </section>
+    </div>
+
+    <div class="grid two">
+      <section class="card stack">
+        <h2>Vertikalni lockup</h2>
+        <img src="potok-logo-stacked.svg" alt="Potok — vertikalni logo">
+      </section>
+
+      <section class="card">
+        <h2>Wordmark i alternativa</h2>
+        <div class="wordmark" style="margin: 18px 0 26px;">
+          <img src="potok-wordmark.svg" alt="Potok — wordmark">
+        </div>
+        <div class="row">
+          <img class="mark-96" src="potok-mark-alt-p.svg" alt="">
+          <p class="note" style="max-width: 220px; margin: 0;">
+            Alternativa „P“: monogram sa kapom u kontraformi. Nije primarni znak —
+            koristi se samo ako kontekst traži slovo, ne ribicu.
+          </p>
+        </div>
+      </section>
+    </div>
+
+    <section class="card">
+      <h2>Aplikacija i deljenje</h2>
+      <div class="row">
+        <div class="app-icon"><img src="potok-app-icon.svg" alt="Potok — ikona aplikacije"></div>
+        <div>
+          <p class="note" style="margin-bottom: 8px;">Ikona aplikacije, 1024 × 1024, bez providnosti.</p>
+          <img class="favicon" src="potok-favicon.svg" alt="Potok — favicon">
+          <p class="note" style="margin: 8px 0 0;">Favicon, 64 × 64; pojednostavljen za male veličine.</p>
+        </div>
+      </div>
+      <div class="social" style="margin-top: 22px;">
+        <img src="potok-social-card.svg" alt="Potok — social preview 1200 × 630">
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Paleta</h2>
+      <div class="swatches">
+        <div class="swatch"><i style="background:#042a2c"></i><b>duboka voda</b><code>#042A2C</code></div>
+        <div class="swatch"><i style="background:#073437"></i><b>tamni tirkiz</b><code>#073437</code></div>
+        <div class="swatch"><i style="background:#0d5051"></i><b>tirkiz</b><code>#0D5051</code></div>
+        <div class="swatch"><i style="background:#8ff6e4"></i><b>mint</b><code>#8FF6E4</code></div>
+        <div class="swatch"><i style="background:#f7f3e7"></i><b>krem</b><code>#F7F3E7</code></div>
+        <div class="swatch"><i style="background:#ffd77a"></i><b>zlato</b><code>#FFD77A</code></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Pravila</h2>
+      <div class="rules">
+        <div class="rule">
+          <h3>Radi</h3>
+          <ul>
+            <li>Drži najmanje 1/4 visine znaka slobodno sa svih strana.</li>
+            <li>Koristi horizontalni lockup kada ima mesta; znak kada nema.</li>
+            <li>Na tamnom koristi krem/mint verziju, na svetlom tamnu.</li>
+            <li>Skaliraj proporcionalno.</li>
+          </ul>
+        </div>
+        <div class="rule no">
+          <h3>Ne radi</h3>
+          <ul>
+            <li>Ne rotiraj i ne preslikavaj ribicu.</li>
+            <li>Ne menjaj boje van palete i ne dodaj senke na znak.</li>
+            <li>Ne rasteži i ne sabijaj.</li>
+            <li>Ne stavljaj na fotografiju bez tamnog ili svetlog poklopca.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Fajlovi</h2>
+      <table>
+        <thead><tr><th>Fajl</th><th>Namena</th></tr></thead>
+        <tbody>
+          <tr><td><code>potok-mark.svg</code></td><td>primarni znak, 512 × 512</td></tr>
+          <tr><td><code>potok-logo-horizontal.svg</code></td><td>horizontalni lockup, 1200 × 360</td></tr>
+          <tr><td><code>potok-logo-stacked.svg</code></td><td>vertikalni lockup, 800 × 720</td></tr>
+          <tr><td><code>potok-wordmark.svg</code></td><td>samo wordmark</td></tr>
+          <tr><td><code>potok-app-icon.svg</code></td><td>ikona aplikacije, 1024 × 1024</td></tr>
+          <tr><td><code>potok-favicon.svg</code></td><td>favicon, 64 × 64</td></tr>
+          <tr><td><code>potok-social-card.svg</code></td><td>social preview, 1200 × 630</td></tr>
+          <tr><td><code>potok-mark-mono-on-dark.svg</code></td><td>jednobojni znak za tamno</td></tr>
+          <tr><td><code>potok-mark-mono-on-light.svg</code></td><td>jednobojni znak za svetlo</td></tr>
+          <tr><td><code>potok-mark-alt-p.svg</code></td><td>alternativni monogram „P“</td></tr>
+        </tbody>
+      </table>
+    </section>
+  </main>
+
+  <footer>
+    Wordmark je u SVG-u kao tekst (sistemski font: Segoe UI / system-ui). Ako treba zaključan
+    vektorski wordmark za štampu, pretvori ga u krive ili zatraži izvorni vektorski fajl.
+  </footer>
+</body>
+</html>

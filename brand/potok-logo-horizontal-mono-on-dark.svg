@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 360" role="img" aria-labelledby="potok-logo-mono-dark-title">
+  <title id="potok-logo-mono-dark-title">Potok — horizontalni logo, jednobojni, za tamnu podlogu</title>
+  <defs>
+    <mask id="fish-cut" maskUnits="userSpaceOnUse" maskContentUnits="userSpaceOnUse" x="0" y="0" width="512" height="512">
+      <rect width="512" height="512" fill="#000"/>
+      <g fill="#fff">
+        <path d="M150 218C128 204 104 194 76 190C94 222 94 278 76 310C104 306 128 296 150 282Z"/>
+        <path d="M150 218C186 184 268 176 334 200C368 212 390 232 400 250C390 268 368 288 334 300C268 324 186 316 150 282C142 262 142 238 150 218Z"/>
+        <path d="M238 180C252 154 286 148 310 162C294 170 280 180 270 192Z"/>
+        <path d="M300 286C292 306 276 318 258 318C272 306 284 294 290 280Z"/>
+      </g>
+      <circle cx="354" cy="236" r="12.5" fill="#000"/>
+      <path d="M306 208C294 232 294 268 306 292" fill="none" stroke="#000" stroke-width="9" stroke-linecap="round"/>
+    </mask>
+    <g id="potok-mark-mono">
+      <g fill="none" stroke="#F7F3E7" stroke-linecap="round">
+        <path d="M24 334c58-26 108 22 168 6s96-42 154-24 86 26 142 8" stroke-opacity=".28" stroke-width="9"/>
+        <path d="M24 376c64-24 116 20 176 4s94-38 150-22 84 24 138 8" stroke-opacity=".16" stroke-width="7"/>
+      </g>
+      <rect width="512" height="512" fill="#F7F3E7" mask="url(#fish-cut)"/>
+      <path d="M398 104C398 104 424 144 424 164A26 26 0 1 1 372 164C372 144 398 104 398 104Z" fill="#F7F3E7"/>
+    </g>
+  </defs>
+
+  <use href="#potok-mark-mono" transform="translate(0 40) scale(.5625)"/>
+
+  <g font-family="'Segoe UI', 'Segoe UI Variable', ui-sans-serif, system-ui, -apple-system, sans-serif">
+    <text x="344" y="118" fill="#8FF6E4" fill-opacity=".78" font-size="21" font-weight="700" letter-spacing="7">LIVE ROOM IGRA</text>
+    <text x="340" y="248" fill="#F7F3E7" font-size="146" font-weight="800" letter-spacing="10">POTOK</text>
+    <text x="344" y="310" fill="#8FF6E4" font-size="40" font-weight="600" letter-spacing="8">živi tok</text>
+  </g>
+</svg>
