@@ -12,16 +12,19 @@ Potok aplikacija, nastala iz šablona: Vite, TypeScript i Tailwind. `npm run bui
 npm install
 npm run dev      # lokalno, uz dev mock API-ja (src/potok-dev.ts)
 npm test         # Vitest: čiste funkcije, bez DOM-a i renderera
+npm run test:e2e # Playwright: arena u pravom browseru (dev server na :4173)
 npm run build    # tsc + vite build → dist/potok-build.html
 ```
 
-Nema lintera. Automatske provere su `npm run build` (u njemu `tsc` hvata greške u tipovima i nekorišćene promenljive) i `npm test` (protokol, svet, hall of fame, input i rang lista).
+Nema lintera. Automatske provere su `npm run build` (u njemu `tsc` hvata greške u tipovima i nekorišćene promenljive), `npm test` (protokol, svet i struja, combo, emocije, zvuk, input, izgled, aksesoari i nalazi, pokazivač do nalaza, hall of fame i rang lista) i `npm run test:e2e` (Playwright: ulazak, canvas, HUD, izbor izgleda, dve kartice u sobi i mobilni raspored).
+
+E2E fajlovi se zovu `*.e2e.ts` da ih Vitest ne bi skupljao; `playwright.config.ts` podiže dev server na :4173 i lokalno vozi instalirani Chrome, pa browser ne mora da se skida. `npm run check:e2e` proverava tipove u `e2e/`, a `tsconfig.json` i dalje pokriva samo `src`, da E2E ne ulazi u `npm run build`.
 
 ## Šta se menja
 
 - `index.html`: u build ulazi samo sadržaj `<body>`.
 - `src/main.ts`: Potok bootstrap, join/leave, UI i hall of fame tok.
-- `src/game/`: scena (Three.js), ribice, svet, input, protokol, rang lista i hall of fame.
+- `src/game/`: scena (Three.js), ribice, svet, struja, kapi, combo, izgled, aksesoari i nalazi, emocije, zvuk, input, protokol, rang lista i hall of fame.
 - `src/style.css`: ulaz za Tailwind i sav CSS aplikacije.
 
 `src/potok.ts`, `src/potok-dev.ts` i `vite.config.ts` prate API potok-ide-a i wrapper. Ne menjaj ih, osim ako zadatak to izričito traži.
@@ -55,15 +58,21 @@ Kršenje ovih pravila obično prolazi `npm run dev`, pa i `npm run build`, a apl
 
 1. `npm run build` prolazi.
 2. `dist/potok-build.html` nema `import(`, `<link` ni `<script src`, jer CSS i JS moraju biti inline.
-3. Ako se menja ponašanje aplikacije, proveri ga u `npm run dev`.
+3. Ako se menja ponašanje aplikacije, proveri ga u `npm run dev`; za tokove koji su pokriveni, `npm run test:e2e` (traži instaliran Chrome) i `npm run check:e2e`.
 
 ## Aplikacija
 
 Live-room arena: svi članovi grupe koji otvore aplikaciju plivaju istim tokom.
 
-- **Svet** se generiše deterministički iz `group.id` (`src/game/world.ts`), pa svi vide isto kamenje, kapi i obale bez servera.
+- **Svet** se generiše deterministički iz `group.id` (`src/game/world.ts`), pa svi vide isto kamenje, kapi, virove, brzake i obale bez servera.
 - **Kapi** (`src/game/pickups.ts`) su čista logika: uzeta kap nestaje na 6 s (zlatna 12 s), pa se vraća na slobodno sidro — nikad na ono s kog je uzeta, osim kad su sva ostala zauzeta. `'k'` poruka nosi sidro, ne identitet kapi, jer se kapi pomeraju; scena sama animira povratak (`showPickup`/`hidePickup` u `scene.ts`).
-- **Mreža** je live soba: `joinLive`/`onPresence` za prisustvo, a `broadcast` nosi `{t: 's', r, x, z, h, s}` (stanje ribice, 12 puta u sekundi) i `{t: 'k', r, a}` (uzeta kap). Svaki klijent je autoritet za svoju ribu; ostali je interpoliraju 120 ms unazad i ćute o njoj posle 3 s.
-- **Stanje** je sve u `PotokGame` (`src/game/game.ts`): skor raste iz sakupljenih kapi, a HUD i rang lista se računaju iz svojih i tuđih state poruka (`buildLeaderView`).
+- **Struja** je deo istog determinističkog sveta: `channelCurrent`/`currentAt` daju tok nizvodno (najjači u sredini) plus virove i brzake, a `slowFactorAt` usporava preko lokvana. Sve su čiste funkcije u `world.ts`; `game.ts` sabira struju sa plivanjem, pa riba bez inputa polako plovi nizvodno. Kretanje ide kroz `advancePosition` (pod-koraci da se kamen ne preskoči), a `dragBlockedSwim` gasi brzinu samo na osi u koju riba vesla — struja koja gura ribu u obalu je ne prikiva.
+- **Combo** (`src/game/combo.ts`) drži lanac kapi: prozor `RULES.comboWindowMs`, množitelj svake `comboStep` kapi do `comboMax`, i reset kad lanac istekne. Skor ide kroz `comboValue`, a HUD čip čita isto stanje.
+- **Mreža** je live soba: `joinLive`/`onPresence` za prisustvo, a `broadcast` nosi `{t: 's', r, x, z, h, s, c, a}` (stanje ribice, 12 puta u sekundi; `c` boja i `a` aksesoar), `{t: 'k', r, a}` (uzeta kap), `{t: 'e', r, i}` (emocija), `{t: 'd', r, h}` (trzaj) i `{t: 'a', r, s}` (uzet nalaz). Svaki klijent je autoritet za svoju ribu; ostali je interpoliraju 120 ms unazad i ćute o njoj posle 3 s. Emocija, trzaj i nalaz su po jedna poruka po akciji, sa klijentskim cooldownom (`EMOTE.cooldownMs`, `DASH.cooldownMs`), pa ne diraju bucket od 25/s.
+- **Stanje** je sve u `PotokGame` (`src/game/game.ts`): skor raste iz sakupljenih kapi (sa combom), a HUD, cooldown trzaja i rang lista se računaju iz svojih i tuđih state poruka (`buildLeaderView`).
+- **Emocije** (`src/game/emotes.ts`, `fish.ts`): ista lista glifova gradi dugmad u HUD-u i mehurić iznad ribe; teksture se crtaju jednom i dele između svih ribica.
+- **Izgled** (`src/game/looks.ts`, `accessories.ts`): paleta boja i garderoba od šest aksesoara; `fish.ts` menja samo materijale i okači 3D aksesoar, a state poruka nosi `c`/`a` da ga svi vide. Zapis `{v:1, kind:"look", playerId, color, owned, worn, at}` se čita kao najnoviji po `at` i upisuje uz debounce; `localStorage` je samo brža kopija.
+- **Nalazi** (`src/game/finds.ts`): dvominutni bucketi iz seed-a grupe odlučuju da li, kada, koji aksesoar i na kom sidru se pojavi — u 90 % bucketa, na 60 s. Pošto nalaz može da iskoči bilo gde u areni, HUD čip ga imenuje i pokazuje strelicu i razdaljinu do njega (`find` u `HudState`, a smer računa `src/game/compass.ts` iz fiksne ortografske kamere). Skuplja se kao kap, ali je čisto kozmetički (`'a'` poruka samo sakrije isti nalaz drugima).
+- **Zvuk** (`src/game/audio.ts`): Web Audio oscilatori i šum, bez asseta. `AudioContext` se otvara samo iz gesta (`unlock()` u `main.ts`), mute se pamti kroz `safeLocalStorage`, a `game.ts` samo javlja `onSound` događaje.
 - **Hall of fame** je group data value `{v: 1, kind: "hiscore", runId, playerId, username, score, at}`. Najbolji rezultat po `playerId` računa se numerički na klijentu (`dedupeHall`) jer server `data` polje sortira kao tekst; upis ide jednom po `runId`, i to kad skor pretekne ono što je već upisano.
 - **Pending** zapis u `localStorage` čuva rezultat ako upis ne stigne do izlaska; u sandbox-u bez `allow-same-origin` tog pojasa nema, pa `persistRun` upisuje i dok je stranica samo skrivena.

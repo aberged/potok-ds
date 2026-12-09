@@ -2,6 +2,11 @@ const INV_SQRT2 = Math.SQRT1_2;
 
 export type Axes = { x: number; y: number };
 
+/** Space and either Shift fire the dash; the arena has one action. */
+function isActionKey(code: string): boolean {
+  return code === 'Space' || code === 'ShiftLeft' || code === 'ShiftRight';
+}
+
 export function screenAxesToWorld(x: number, y: number): { x: number; z: number } {
   // W moves toward the top of the screen, which is diagonally away from the
   // fixed isometric camera in world space.
@@ -26,6 +31,7 @@ export class InputController {
   private joystickX = 0;
   private joystickY = 0;
   private pointerId: number | null = null;
+  private actionQueued = false;
   private attached = false;
 
   constructor(joystickBase: HTMLElement, joystickKnob: HTMLElement) {
@@ -85,11 +91,39 @@ export class InputController {
   clear(): void {
     this.keys.clear();
     this.releaseJoystick();
+    this.actionQueued = false;
+  }
+
+  /** Queues one dash; a second press before `takeAction` adds nothing. */
+  queueAction(): void {
+    this.actionQueued = true;
+  }
+
+  /** True once per queued action, so a held key cannot dash every frame. */
+  takeAction(): boolean {
+    if (!this.actionQueued) {
+      return false;
+    }
+
+    this.actionQueued = false;
+    return true;
   }
 
   private readonly handleKeyDown = (event: KeyboardEvent): void => {
+    if (event.ctrlKey || event.metaKey || event.altKey) {
+      return;
+    }
+
+    if (isActionKey(event.code)) {
+      event.preventDefault();
+      if (!event.repeat) {
+        this.queueAction();
+      }
+      return;
+    }
+
     const key = this.mapKey(event.code);
-    if (!key || event.ctrlKey || event.metaKey || event.altKey) {
+    if (!key) {
       return;
     }
 

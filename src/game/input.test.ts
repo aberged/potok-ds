@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { screenAxesToWorld } from './input';
+import { InputController, screenAxesToWorld } from './input';
+
+// The action queue does not touch the DOM, so an element stub is enough; it
+// needs a `style` for the joystick knob reset in `clear()`.
+function element(): HTMLElement {
+  return { style: {} } as unknown as HTMLElement;
+}
+
+function controller(): InputController {
+  return new InputController(element(), element());
+}
 
 describe('screenAxesToWorld', () => {
   it('maps W to the top-left of the isometric view', () => {
@@ -18,5 +28,33 @@ describe('screenAxesToWorld', () => {
     const world = screenAxesToWorld(0, 0);
     expect(Math.abs(world.x)).toBe(0);
     expect(Math.abs(world.z)).toBe(0);
+  });
+});
+
+describe('action queue', () => {
+  it('hands out one action per press', () => {
+    const input = controller();
+    expect(input.takeAction()).toBe(false);
+
+    input.queueAction();
+    expect(input.takeAction()).toBe(true);
+    expect(input.takeAction()).toBe(false);
+  });
+
+  it('keeps only one action when pressed twice before it is taken', () => {
+    const input = controller();
+    input.queueAction();
+    input.queueAction();
+
+    expect(input.takeAction()).toBe(true);
+    expect(input.takeAction()).toBe(false);
+  });
+
+  it('drops a queued action when the input is cleared', () => {
+    const input = controller();
+    input.queueAction();
+    input.clear();
+
+    expect(input.takeAction()).toBe(false);
   });
 });

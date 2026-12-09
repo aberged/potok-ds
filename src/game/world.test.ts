@@ -1,6 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { WORLD } from './config';
-import { findSpawn, generateWorld, isInsideRock, resolvePosition } from './world';
+import { PLAYER, RULES, WORLD } from './config';
+import {
+  advancePosition,
+  channelCurrent,
+  currentAt,
+  dragBlockedSwim,
+  findSpawn,
+  generateWorld,
+  isInsideRock,
+  resolvePosition,
+  slowFactorAt,
+  type WorldLayout,
+} from './world';
 
 describe('generateWorld', () => {
   const layout = generateWorld(20261209);
@@ -43,6 +54,18 @@ describe('generateWorld', () => {
       expect(Math.abs(spawn.z)).toBeLessThanOrEqual(WORLD.playZ);
     }
   });
+
+  it('creates three whirls and two rapids inside the river', () => {
+    expect(layout.currents).toHaveLength(5);
+    expect(layout.currents.filter((zone) => zone.kind === 'whirl')).toHaveLength(3);
+    expect(layout.currents.filter((zone) => zone.kind === 'rapid')).toHaveLength(2);
+
+    for (const zone of layout.currents) {
+      expect(zone.radius).toBeGreaterThan(0);
+      expect(Math.abs(zone.x)).toBeLessThan(WORLD.playX);
+      expect(Math.abs(zone.z)).toBeLessThan(WORLD.playZ);
+    }
+  });
 });
 
 describe('resolvePosition', () => {
@@ -57,5 +80,132 @@ describe('resolvePosition', () => {
       { x: 0, z: 0, radius: 2, height: 2, rotation: 0, tint: 0.5 },
     ]);
     expect(Math.hypot(resolved.x, resolved.z)).toBeGreaterThanOrEqual(2.7 - 0.001);
+  });
+});
+
+describe('advancePosition', () => {
+  it('moves freely in open water', () => {
+    const moved = advancePosition(0, 0, 5, -4, 0.016, WORLD.fishRadius, []);
+
+    expect(moved.x).toBeCloseTo(0.08);
+    expect(moved.z).toBeCloseTo(-0.064);
+    expect(moved.blockedX).toBe(false);
+    expect(moved.blockedZ).toBe(false);
+  });
+
+  it('stops at the bank but still slides along it', () => {
+    // Pushed into the left bank while also moving downstream.
+    const moved = advancePosition(-WORLD.playX, 0, -4, 6, 0.05, WORLD.fishRadius, []);
+
+    expect(moved.x).toBe(-WORLD.playX);
+    expect(moved.z).toBeCloseTo(0.3);
+    expect(moved.blockedX).toBe(true);
+    expect(moved.blockedZ).toBe(false);
+  });
+
+  it('reports the two axes apart at a corner', () => {
+    const moved = advancePosition(-WORLD.playX, WORLD.playZ, -4, 6, 0.05, WORLD.fishRadius, []);
+
+    expect(moved.x).toBe(-WORLD.playX);
+    expect(moved.z).toBe(WORLD.playZ);
+    expect(moved.blockedX).toBe(true);
+    expect(moved.blockedZ).toBe(true);
+  });
+
+  it('cannot dash through a rock in one frame', () => {
+    const rock = { x: 0, z: 0, radius: 1.6, height: 2, rotation: 0, tint: 0.5 };
+    const moved = advancePosition(-6, 0, 40, 0, 0.1, WORLD.fishRadius, [rock]);
+
+    expect(Math.hypot(moved.x, moved.z)).toBeGreaterThanOrEqual(rock.radius + WORLD.fishRadius - 0.001);
+  });
+});
+
+describe('dragBlockedSwim', () => {
+  it('keeps all of the speed when nothing was in the way', () => {
+    expect(dragBlockedSwim(6, 6, false)).toBe(6);
+  });
+
+  it('drops most of the speed when the fish swims into the obstacle', () => {
+    expect(dragBlockedSwim(6, 9, true)).toBeCloseTo(6 * PLAYER.bumpDrag);
+    expect(dragBlockedSwim(-6, -9, true)).toBeCloseTo(-6 * PLAYER.bumpDrag);
+  });
+
+  it('does not pin a fish swimming away from a stream that presses it on', () => {
+    // Against the downstream bank: the fish swims upstream (-), while the
+    // stream and a rapid push downstream (+).
+    expect(dragBlockedSwim(-1.2, 5.6, true)).toBe(-1.2);
+  });
+
+  it('lets a fish swim out of a stream pressed against the bank', () => {
+    const flow = RULES.currentStrength + 3;
+    const wall: number = WORLD.playZ;
+    const delta = 1 / 60;
+    let swim = 0;
+    let z: number = wall;
+
+    for (let frame = 0; frame < 120; frame += 1) {
+      swim = Math.max(-PLAYER.maxSpeed, swim - PLAYER.acceleration * delta);
+      const drift = swim + flow;
+      const moved = advancePosition(0, z, 0, drift, delta, WORLD.fishRadius, []);
+      swim = dragBlockedSwim(swim, drift, moved.blockedZ);
+      z = moved.z;
+
+      if (z < wall - 1) {
+        break;
+      }
+    }
+
+    expect(z).toBeLessThan(wall - 1);
+  });
+});
+
+describe('stream', () => {
+  const layout = generateWorld(20261209);
+
+  it('runs downstream and calms down toward the banks', () => {
+    expect(channelCurrent(0).z).toBe(RULES.currentStrength);
+    expect(channelCurrent(0).z).toBeGreaterThan(channelCurrent(WORLD.playX - 3).z);
+    expect(channelCurrent(WORLD.playX).z).toBe(0);
+    expect(channelCurrent(-6)).toEqual(channelCurrent(6));
+    expect(channelCurrent(0).x).toBe(0);
+  });
+
+  it('adds the stream and the zones together', () => {
+    const still: WorldLayout = { ...layout, currents: [] };
+    const whirl: WorldLayout = {
+      ...layout,
+      currents: [{ kind: 'whirl', x: 0, z: 0, radius: 10, strength: 3 }],
+    };
+
+    const calm = currentAt(still, 3, 4);
+    const spun = currentAt(whirl, 3, 4);
+
+    expect(calm.x).toBe(0);
+    expect(calm.z).toBeGreaterThan(0);
+    // The whirl only turns: its push is perpendicular to the radius.
+    const tangentX = spun.x - calm.x;
+    const tangentZ = spun.z - calm.z;
+    expect(Math.hypot(tangentX, tangentZ)).toBeGreaterThan(0.5);
+    expect(Math.abs(tangentX * 3 + tangentZ * 4) / 5).toBeLessThan(1e-9);
+  });
+
+  it('never carries a fish faster than the drift limit', () => {
+    const rapid: WorldLayout = {
+      ...layout,
+      currents: [{ kind: 'rapid', x: 0, z: 0, radius: 20, strength: 999 }],
+    };
+
+    const flow = currentAt(rapid, 0, 0);
+    expect(Math.hypot(flow.x, flow.z)).toBeCloseTo(RULES.maxDriftSpeed, 5);
+  });
+
+  it('drags a fish that crosses a lily pad', () => {
+    const lily = layout.lilies[0];
+    if (!lily) {
+      throw new Error('missing lily');
+    }
+
+    expect(slowFactorAt(layout, lily.x, lily.z)).toBeCloseTo(RULES.lilySlow);
+    expect(slowFactorAt(layout, WORLD.playX, -WORLD.playZ)).toBe(1);
   });
 });

@@ -38,8 +38,17 @@
         </div>
 
         <p class="start-copy">
-          Svi članovi ove grupe dele istu arenu. Sakupljaj svetlucave kapi, izbegavaj kamenje i popni se na vrh živog poretka.
+          Svi članovi ove grupe dele istu arenu. Sakupljaj svetlucave kapi u nizu, bori se sa strujom, izbegavaj kamenje i popni se na vrh živog poretka.
         </p>
+
+        <div id="look-block" class="look-block is-hidden">
+          <div class="section-head">
+            <span>Tvoja ribica</span>
+            <span id="look-count" class="muted">0/6</span>
+          </div>
+          <div id="look-colors" class="look-colors" role="group" aria-label="Boja ribice"></div>
+          <div id="look-accessories" class="look-accessories" role="group" aria-label="Aksesoari"></div>
+        </div>
 
         <div class="start-actions">
           <button id="btn-join" class="primary-btn" type="button" disabled>Povezujem…</button>
@@ -92,6 +101,21 @@
               <path d="M5 19V9m7 10V5m7 14v-7" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
             </svg>
           </button>
+          <button id="btn-sound" class="icon-btn sound-btn" type="button" aria-label="Isključi zvuk" aria-pressed="false">
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M4 9.4h3.3L12 5.5v13L7.3 14.6H4z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+              <path class="sound-waves" d="M15.1 9.3a4 4 0 0 1 0 5.4M17.5 6.9a7.2 7.2 0 0 1 0 10.2" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+              <path class="sound-slash" d="M15.2 9.6l4.8 4.8m0-4.8-4.8 4.8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+            </svg>
+          </button>
+          <button id="btn-emote" class="icon-btn" type="button" aria-label="Pošalji emociju" aria-expanded="false">
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <circle cx="12" cy="12" r="8.4" stroke="currentColor" stroke-width="2"/>
+              <path d="M8.4 14.1c1 1.4 2.2 2.05 3.6 2.05s2.6-.65 3.6-2.05" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+              <circle cx="9.4" cy="9.9" r="1.05" fill="currentColor"/>
+              <circle cx="14.6" cy="9.9" r="1.05" fill="currentColor"/>
+            </svg>
+          </button>
           <button id="btn-fullscreen" class="icon-btn" type="button" aria-label="Ceo ekran">
             <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
               <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
@@ -108,6 +132,21 @@
           <span id="hud-time">00:00</span>
           <span id="hud-rank">1. mesto</span>
         </div>
+        <div id="hud-combo" class="combo-chip is-hidden">
+          <span id="hud-combo-x" class="combo-chip-x">×1</span>
+          <span id="hud-combo-chain" class="combo-chip-chain">0 u nizu</span>
+        </div>
+        <div id="hud-find" class="find-chip is-hidden">
+          <span id="hud-find-arrow" class="find-chip-arrow" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none">
+              <path d="M12 3.2 19.2 20.6 12 16.7 4.8 20.6z" fill="currentColor"/>
+            </svg>
+          </span>
+          <span class="find-chip-text">
+            <span id="hud-find-name" class="find-chip-name">Aksesoar</span>
+            <span id="hud-find-distance" class="find-chip-distance">0 m</span>
+          </span>
+        </div>
       </div>
 
       <aside id="leaderboard" class="leaderboard">
@@ -118,13 +157,22 @@
         <ol id="leader-list" class="leader-list"></ol>
       </aside>
 
+      <div id="emote-bar" class="emote-bar" role="group" aria-label="Emocije"></div>
+
       <div id="joystick" class="joystick" aria-hidden="true">
         <div class="joystick-ring"></div>
         <div id="joystick-knob" class="joystick-knob"></div>
       </div>
 
+      <button id="btn-action" class="action-btn" type="button" aria-label="Trzaj">
+        <span class="action-ring" aria-hidden="true"></span>
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M13.2 3 6.4 13.4h4.4L9.6 21l7.2-10.8h-4.6z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+        </svg>
+      </button>
+
       <div class="game-hint">
-        <span class="desktop-hint">WASD ili strelice</span>
+        <span class="desktop-hint">WASD ili strelice · Space trzaj · 1–6 emocije</span>
         <span class="touch-hint">povuci joystick</span>
       </div>
     </div>

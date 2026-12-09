@@ -5,6 +5,8 @@ export type LeaderRow = {
   profileId: number;
   username: string;
   score: number;
+  /** Colour the player chose, an index into `LOOK.palette`. */
+  color: number;
   self: boolean;
 };
 
@@ -12,6 +14,7 @@ export type LeaderEntry = {
   profileId: number;
   username: string;
   score: number;
+  color: number;
 };
 
 export type LeaderView = {
@@ -32,7 +35,7 @@ export function buildLeaderView(
   limit: number = LEADER_ROWS,
 ): LeaderView {
   const rows: LeaderRow[] = [
-    { profileId: self.profileId, username: self.username, score: self.score, self: true },
+    { profileId: self.profileId, username: self.username, score: self.score, color: self.color, self: true },
   ];
 
   for (const other of others) {
@@ -40,6 +43,7 @@ export function buildLeaderView(
       profileId: other.profileId,
       username: other.username,
       score: other.score,
+      color: other.color,
       self: false,
     });
   }

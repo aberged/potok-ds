@@ -3,9 +3,25 @@ import type {
   PotokProfile,
   PotokSdk,
 } from './potok';
-import { HALL, NET } from './game/config';
-import { playerColorCss } from './game/fish';
-import { PotokGame, type HudState } from './game/game';
+import { DASH, FINDS, HALL, LOOK, NET, RULES } from './game/config';
+import { ArenaAudio, AUDIO_MUTED_KEY } from './game/audio';
+import { ACCESSORIES, accessoryName } from './game/accessories';
+import { PotokGame, type FindHint, type HudState } from './game/game';
+import {
+  EPOCH_ISO,
+  defaultLook,
+  loadWardrobe,
+  makeLookRecord,
+  mergeWardrobe,
+  normalizeLook,
+  paletteColorName,
+  paletteCss,
+  readLocalWardrobe,
+  saveWardrobe,
+  writeLocalWardrobe,
+  type FishLook,
+  type Wardrobe,
+} from './game/looks';
 import {
   flushPending,
   loadHall,
@@ -18,6 +34,7 @@ import {
   type StorageLike,
 } from './game/hof';
 import type { LiveMsg } from './game/protocol';
+import { EMOTE_GLYPHS, EMOTE_LABELS } from './game/emotes';
 import { hashString } from './game/rng';
 
 if (import.meta.env.DEV) {
@@ -50,17 +67,36 @@ const hudPlayersTwo = byId<HTMLSpanElement>('hud-players-2');
 const hudScore = byId<HTMLElement>('hud-score');
 const hudTime = byId<HTMLSpanElement>('hud-time');
 const hudRank = byId<HTMLSpanElement>('hud-rank');
+const hudCombo = byId<HTMLDivElement>('hud-combo');
+const hudComboX = byId<HTMLSpanElement>('hud-combo-x');
+const hudComboChain = byId<HTMLSpanElement>('hud-combo-chain');
+const hudFind = byId<HTMLDivElement>('hud-find');
+const hudFindArrow = byId<HTMLSpanElement>('hud-find-arrow');
+const hudFindName = byId<HTMLSpanElement>('hud-find-name');
+const hudFindDistance = byId<HTMLSpanElement>('hud-find-distance');
+const lookBlock = byId<HTMLDivElement>('look-block');
+const lookColors = byId<HTMLDivElement>('look-colors');
+const lookAccessories = byId<HTMLDivElement>('look-accessories');
+const lookCount = byId<HTMLSpanElement>('look-count');
 const leaderList = byId<HTMLOListElement>('leader-list');
 const leaderboard = byId<HTMLElement>('leaderboard');
 const boardButton = byId<HTMLButtonElement>('btn-board');
+const soundButton = byId<HTMLButtonElement>('btn-sound');
+const emoteButton = byId<HTMLButtonElement>('btn-emote');
+const emoteBar = byId<HTMLDivElement>('emote-bar');
 const fullscreenButton = byId<HTMLButtonElement>('btn-fullscreen');
 const leaveButton = byId<HTMLButtonElement>('btn-leave');
 const toastElement = byId<HTMLDivElement>('toast');
 const joystick = byId<HTMLDivElement>('joystick');
 const joystickKnob = byId<HTMLDivElement>('joystick-knob');
+const actionButton = byId<HTMLButtonElement>('btn-action');
 
 let sdk: PotokSdk | null = null;
 let storage: StorageLike | null = null;
+const audio = new ArenaAudio();
+let wardrobe: Wardrobe | null = null;
+let wardrobeSaveTimer = 0;
+let lastSavedLook = '';
 let profile: PotokProfile | null = null;
 let groupName = 'Potok';
 let game: PotokGame | null = null;
@@ -95,6 +131,11 @@ function rankText(rank: number): string {
   return rank > 0 ? `${rank}. mesto` : '—';
 }
 
+/** Ground distance in arena units, which the HUD shows as metres. */
+function formatDistance(units: number): string {
+  return `${Math.max(1, Math.round(units))} m`;
+}
+
 function setStartStatus(message: string): void {
   startStatus.textContent = message;
 }
@@ -111,6 +152,192 @@ function showToast(message: string): void {
   toastTimer = window.setTimeout(() => {
     toastElement.classList.remove('is-visible');
   }, 3_600);
+}
+
+function setEmoteBar(open: boolean): void {
+  emoteBar.classList.toggle('is-open', open);
+  emoteButton.setAttribute('aria-expanded', open ? 'true' : 'false');
+}
+
+function syncSoundButton(): void {
+  const muted = audio.isMuted;
+  soundButton.classList.toggle('is-muted', muted);
+  soundButton.setAttribute('aria-pressed', muted ? 'true' : 'false');
+  soundButton.setAttribute('aria-label', muted ? 'Uključi zvuk' : 'Isključi zvuk');
+}
+
+function readAudioMuted(): boolean {
+  try {
+    return storage?.getItem(AUDIO_MUTED_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function setAudioMuted(muted: boolean): void {
+  audio.setMuted(muted);
+  try {
+    if (muted) {
+      storage?.setItem(AUDIO_MUTED_KEY, '1');
+    } else {
+      storage?.removeItem(AUDIO_MUTED_KEY);
+    }
+  } catch {
+    // A sandbox without storage only forgets the choice.
+  }
+  syncSoundButton();
+}
+
+function currentWardrobe(): Wardrobe {
+  return wardrobe ?? { look: defaultLook(profile?.id ?? 0), owned: [], at: EPOCH_ISO };
+}
+
+function lookSignature(value: Wardrobe): string {
+  return `${value.look.color}:${value.look.accessory}:${value.owned.join(',')}`;
+}
+
+function applyWardrobe(next: Wardrobe, persist: boolean): void {
+  wardrobe = next;
+  game?.setLook(next.look);
+  renderLook();
+
+  if (!persist) {
+    lastSavedLook = lookSignature(next);
+    return;
+  }
+
+  if (profile) {
+    writeLocalWardrobe(storage, makeLookRecord(profile.id, next));
+  }
+  scheduleWardrobeSave();
+}
+
+function chooseLook(look: FishLook): void {
+  const base = currentWardrobe();
+  applyWardrobe(
+    { look: normalizeLook(look), owned: base.owned, at: new Date().toISOString() },
+    true,
+  );
+}
+
+// The picker and the wardrobe are built from the same lists the fish uses, so a
+// colour or an accessory cannot drift between the HUD and the water.
+function renderLook(): void {
+  if (!profile) {
+    lookBlock.classList.add('is-hidden');
+    return;
+  }
+
+  lookBlock.classList.remove('is-hidden');
+  const current = currentWardrobe();
+
+  lookColors.replaceChildren();
+  LOOK.palette.forEach((_, index) => {
+    const label = paletteColorName(index);
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = index === current.look.color ? 'look-swatch is-active' : 'look-swatch';
+    button.style.background = paletteCss(index);
+    button.title = label;
+    button.setAttribute('aria-label', label);
+    button.setAttribute('aria-pressed', index === current.look.color ? 'true' : 'false');
+    button.addEventListener('click', () =>
+      chooseLook({ color: index, accessory: current.look.accessory }),
+    );
+    lookColors.appendChild(button);
+  });
+
+  lookAccessories.replaceChildren();
+
+  const bare = document.createElement('button');
+  bare.type = 'button';
+  bare.className = current.look.accessory < 0 ? 'look-chip is-active' : 'look-chip';
+  bare.textContent = '—';
+  bare.title = 'Bez aksesoara';
+  bare.setAttribute('aria-label', 'Bez aksesoara');
+  bare.setAttribute('aria-pressed', current.look.accessory < 0 ? 'true' : 'false');
+  bare.addEventListener('click', () => chooseLook({ color: current.look.color, accessory: -1 }));
+  lookAccessories.appendChild(bare);
+
+  for (const item of ACCESSORIES) {
+    const owned = current.owned.includes(item.id);
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = ['look-chip', owned ? '' : 'is-locked', current.look.accessory === item.id ? 'is-active' : '']
+      .filter(Boolean)
+      .join(' ');
+    button.textContent = item.glyph;
+    button.title = owned ? item.name : `${item.name} — još nije nađen`;
+    button.setAttribute('aria-label', button.title);
+    button.disabled = !owned;
+    button.setAttribute('aria-pressed', current.look.accessory === item.id ? 'true' : 'false');
+    button.addEventListener('click', () =>
+      chooseLook({ color: current.look.color, accessory: item.id }),
+    );
+    lookAccessories.appendChild(button);
+  }
+
+  lookCount.textContent = `${current.owned.length}/${ACCESSORIES.length}`;
+}
+
+function scheduleWardrobeSave(): void {
+  if (!sdk || !profile) {
+    return;
+  }
+
+  window.clearTimeout(wardrobeSaveTimer);
+  wardrobeSaveTimer = window.setTimeout(() => {
+    void saveWardrobeNow();
+  }, 1_500);
+}
+
+async function saveWardrobeNow(): Promise<void> {
+  if (!sdk || !profile) {
+    return;
+  }
+
+  const current = currentWardrobe();
+  const signature = lookSignature(current);
+  if (signature === lastSavedLook) {
+    return;
+  }
+
+  const record = makeLookRecord(profile.id, current);
+  const saved = await saveWardrobe(sdk, record);
+  if (saved) {
+    lastSavedLook = signature;
+    writeLocalWardrobe(storage, record);
+  }
+}
+
+async function loadLook(): Promise<void> {
+  if (!sdk || !profile) {
+    return;
+  }
+
+  const local = readLocalWardrobe(storage, profile.id);
+  const remote = await loadWardrobe(sdk, profile.id);
+  const merged = mergeWardrobe(local, remote);
+  applyWardrobe(merged ?? { look: defaultLook(profile.id), owned: [], at: EPOCH_ISO }, false);
+}
+
+// The palette is built from the same list the bubble over a fish uses, so the
+// glyph on a button and the glyph in the water cannot drift apart.
+function buildEmoteBar(): void {
+  EMOTE_GLYPHS.forEach((glyph, index) => {
+    const label = EMOTE_LABELS[index] ?? 'Emocija';
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'emote-btn';
+    button.textContent = glyph;
+    button.title = label;
+    button.setAttribute('aria-label', label);
+    button.addEventListener('click', () => {
+      game?.sendEmote(index);
+      setEmoteBar(false);
+    });
+    emoteBar.appendChild(button);
+  });
 }
 
 function setTouchMode(): void {
@@ -264,7 +491,7 @@ function persistRun(): void {
 
 function updateLeaderboard(state: HudState): void {
   const signature = state.leaderboard
-    .map((row) => `${row.profileId}:${row.score}:${row.self ? 1 : 0}:${row.username}`)
+    .map((row) => `${row.profileId}:${row.score}:${row.color}:${row.self ? 1 : 0}:${row.username}`)
     .join('|');
   if (signature === lastLeaderSignature) {
     return;
@@ -286,7 +513,7 @@ function updateLeaderboard(state: HudState): void {
 
     const dot = document.createElement('span');
     dot.className = 'leader-dot';
-    dot.style.background = playerColorCss(row.profileId);
+    dot.style.background = paletteCss(row.color);
 
     const label = document.createElement('span');
     label.textContent = row.self ? `${row.username || 'Ti'} · ti` : row.username || 'Ribica';
@@ -304,6 +531,7 @@ function updateLeaderboard(state: HudState): void {
 
 function handleHud(state: HudState): void {
   if (!state.running) {
+    updateFind(null);
     return;
   }
 
@@ -313,10 +541,57 @@ function handleHud(state: HudState): void {
   const playerLabel = `${state.players} u toku`;
   hudPlayers.textContent = playerLabel;
   hudPlayersTwo.textContent = String(state.players);
+  updateCombo(state);
+  updateDash(state);
+  updateFind(state.find);
   updateLeaderboard(state);
 }
 
+// The ring around the dash button fills up while the cooldown runs.
+function updateDash(state: HudState): void {
+  const ready = state.dashReadyInMs <= 0;
+  actionButton.classList.toggle('is-ready', ready);
+  const progress = ready ? 1 : 1 - state.dashReadyInMs / DASH.cooldownMs;
+  actionButton.style.setProperty(
+    '--dash',
+    `${Math.round(Math.min(1, Math.max(0, progress)) * 100)}%`,
+  );
+}
+
+// A chain of one pays the same as a lone drop, so the chip only appears once
+// the second drop lands.
+function updateCombo(state: HudState): void {
+  if (state.combo.chain < 2) {
+    hudCombo.classList.add('is-hidden');
+    return;
+  }
+
+  hudCombo.classList.remove('is-hidden');
+  hudComboX.textContent = `×${state.combo.multiplier}`;
+  hudComboChain.textContent = `${state.combo.chain} u nizu`;
+  const left = Math.min(1, Math.max(0, state.combo.remainingMs / RULES.comboWindowMs));
+  hudCombo.style.setProperty('--combo-left', `${Math.round(left * 100)}%`);
+}
+
+// The chip that names the accessory on the water: an arrow that keeps pointing
+// at it, how far it is, and a bar that drains as its time runs out.
+function updateFind(find: FindHint | null): void {
+  if (!find) {
+    hudFind.classList.add('is-hidden');
+    return;
+  }
+
+  hudFind.classList.remove('is-hidden');
+  hudFindArrow.style.transform = `rotate(${find.angle}rad)`;
+  hudFindName.textContent = accessoryName(find.accessory);
+  hudFindDistance.textContent = formatDistance(find.distance);
+  const left = Math.min(1, Math.max(0, find.remainingMs / FINDS.lifetimeMs));
+  hudFind.style.setProperty('--find-left', `${Math.round(left * 100)}%`);
+}
+
 function setLiveUi(active: boolean): void {
+  setEmoteBar(false);
+
   if (active) {
     startScreen.classList.add('is-hidden');
     hud.classList.remove('is-hidden');
@@ -384,6 +659,8 @@ async function joinGame(): Promise<void> {
   joining = true;
   setStartStatus('');
   setJoinButton('Ulazim u potok…', true);
+  // The join click is the gesture that lets the stream start.
+  audio.unlock();
 
   unsubPresence?.();
   unsubBroadcast?.();
@@ -413,6 +690,7 @@ async function joinGame(): Promise<void> {
     liveJoined = true;
 
     game.setPresence(reply.profiles);
+    game.setLook(currentWardrobe().look);
     game.start({ id: profile.id, username: profile.username });
     setLiveUi(true);
     setJoinButton('Uđi u potok', false);
@@ -449,6 +727,7 @@ async function leaveGame(): Promise<void> {
 
   liveJoined = false;
   game.stop();
+  audio.suspend();
   setLiveUi(false);
   setJoinButton('Čuvam rezultat…', true);
 
@@ -477,6 +756,7 @@ async function leaveGame(): Promise<void> {
   }
 
   await refreshHall();
+  await saveWardrobeNow();
 
   leaveButton.disabled = false;
   setJoinButton('Uđi ponovo', false);
@@ -578,6 +858,7 @@ function handlePageHide(): void {
   }
 
   persistRun();
+  void saveWardrobeNow();
   void sdk.leaveLive();
 }
 
@@ -588,6 +869,8 @@ function handleVisibility(): void {
 
   if (document.hidden) {
     persistRun();
+    void saveWardrobeNow();
+    audio.suspend();
     game.setPaused(true);
     return;
   }
@@ -598,6 +881,8 @@ function handleVisibility(): void {
   if (!sdk || !liveJoined) {
     return;
   }
+
+  audio.unlock();
 
   void sdk.joinLive().then(
     (reply) => {
@@ -613,6 +898,7 @@ function handleVisibility(): void {
 
 function wireUi(): void {
   setTouchMode();
+  buildEmoteBar();
 
   joinButton.addEventListener('click', () => {
     if (guestMode) {
@@ -629,6 +915,33 @@ function wireUi(): void {
   boardButton.addEventListener('click', () => {
     const open = leaderboard.classList.toggle('is-open');
     boardButton.setAttribute('aria-expanded', open ? 'true' : 'false');
+  });
+
+  emoteButton.addEventListener('click', () => {
+    setEmoteBar(!emoteBar.classList.contains('is-open'));
+  });
+
+  soundButton.addEventListener('click', () => {
+    audio.unlock();
+    setAudioMuted(!audio.isMuted);
+  });
+
+  // A dash should answer the finger immediately, so it fires on the press.
+  actionButton.addEventListener('pointerdown', (event) => {
+    event.preventDefault();
+    game?.dash();
+  });
+
+  // Digits pick an emote without opening the palette, for players on a keyboard.
+  window.addEventListener('keydown', (event) => {
+    if (!liveJoined || event.ctrlKey || event.metaKey || event.altKey || event.repeat) {
+      return;
+    }
+
+    const index = Number.parseInt(event.key, 10) - 1;
+    if (Number.isInteger(index) && index >= 0 && index < EMOTE_GLYPHS.length) {
+      game?.sendEmote(index);
+    }
   });
 
   if (!document.fullscreenEnabled) {
@@ -660,6 +973,8 @@ async function boot(): Promise<void> {
   sdk = window.potok;
   storage = safeLocalStorage();
   wireUi();
+  audio.setMuted(readAudioMuted());
+  syncSoundButton();
 
   if (!isWebGLAvailable()) {
     setStartStatus('Tvoj pregledač ne podržava WebGL, pa potok ne može da se prikaže.');
@@ -688,6 +1003,7 @@ async function boot(): Promise<void> {
 
   groupNameElement.textContent = groupName;
   hudRoom.textContent = groupName;
+  renderLook();
 
   const seed = hashString(`potok-arena:${groupId ?? 'local'}`);
   try {
@@ -699,6 +1015,25 @@ async function boot(): Promise<void> {
       send: sendLive,
       onHud: handleHud,
       onScore: () => queueCurrentScore(),
+      onSound: (sound, detail) => {
+        audio.unlock();
+        audio.play(sound, detail);
+      },
+      onFind: (accessory) => {
+        const base = currentWardrobe();
+        const owned = base.owned.includes(accessory)
+          ? base.owned
+          : [...base.owned, accessory];
+        applyWardrobe(
+          {
+            look: { color: base.look.color, accessory },
+            owned,
+            at: new Date().toISOString(),
+          },
+          true,
+        );
+        showToast(`Novi aksesoar: ${accessoryName(accessory)}`);
+      },
       onError: showToast,
     });
   } catch {
@@ -708,7 +1043,9 @@ async function boot(): Promise<void> {
     return;
   }
 
+  game.setLook(currentWardrobe().look);
   await flushAndLoadHall();
+  void loadLook();
 
   sdk.onNewValue((value) => {
     const data = value.data;

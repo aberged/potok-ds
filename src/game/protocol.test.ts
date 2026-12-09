@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { WORLD } from './config';
+import { ACCESSORY, EMOTE, LOOK, WORLD } from './config';
 import {
   lerpAngle,
   normalizeHeading,
@@ -26,7 +26,29 @@ describe('parseLiveMessage', () => {
       z: -WORLD.playZ - 2,
       h: Math.PI,
       s: 13,
+      // A message from before the look existed still reads as a plain fish.
+      c: 0,
+      a: -1,
     });
+  });
+
+  it('carries and clamps the look of a fish', () => {
+    const message = parseLiveMessage({
+      t: 's',
+      r: 'run-1',
+      x: 0,
+      z: 0,
+      h: 0,
+      s: 1,
+      c: 99,
+      a: 99,
+    });
+
+    expect(message).toMatchObject({ c: LOOK.palette.length - 1, a: ACCESSORY.count - 1 });
+
+    expect(
+      parseLiveMessage({ t: 's', r: 'run-1', x: 0, z: 0, h: 0, s: 1, c: -3, a: -9 }),
+    ).toMatchObject({ c: 0, a: -1 });
   });
 
   it('accepts and clamps a take message', () => {
@@ -37,12 +59,45 @@ describe('parseLiveMessage', () => {
     });
   });
 
+  it('accepts and clamps an emote message', () => {
+    expect(parseLiveMessage({ t: 'e', r: 'run-1', i: 99 })).toEqual({
+      t: 'e',
+      r: 'run-1',
+      i: EMOTE.count - 1,
+    });
+    expect(parseLiveMessage({ t: 'e', r: 'run-1', i: -4 })).toEqual({ t: 'e', r: 'run-1', i: 0 });
+    expect(parseLiveMessage({ t: 'e', r: 'run-1', i: 2.4 })).toEqual({ t: 'e', r: 'run-1', i: 2 });
+  });
+
+  it('accepts and normalizes a dash message', () => {
+    expect(parseLiveMessage({ t: 'd', r: 'run-1', h: -Math.PI / 2 })).toEqual({
+      t: 'd',
+      r: 'run-1',
+      h: (Math.PI * 3) / 2,
+    });
+  });
+
+  it('accepts a find message and rejects a nameless one', () => {
+    expect(parseLiveMessage({ t: 'a', r: 'run-1', s: '812:4' })).toEqual({
+      t: 'a',
+      r: 'run-1',
+      s: '812:4',
+    });
+    expect(parseLiveMessage({ t: 'a', r: 'run-1' })).toBeNull();
+    expect(parseLiveMessage({ t: 'a', r: 'run-1', s: '' })).toBeNull();
+    expect(parseLiveMessage({ t: 'a', r: 'run-1', s: 4 })).toBeNull();
+  });
+
   it('rejects malformed or untrusted values', () => {
     expect(parseLiveMessage(null)).toBeNull();
     expect(parseLiveMessage([])).toBeNull();
     expect(parseLiveMessage({ t: 's', r: '', x: 0, z: 0, h: 0, s: 0 })).toBeNull();
     expect(parseLiveMessage({ t: 's', r: 'run', x: Number.NaN, z: 0, h: 0, s: 0 })).toBeNull();
     expect(parseLiveMessage({ t: 'k', r: 'run', a: '4' })).toBeNull();
+    expect(parseLiveMessage({ t: 'e', r: 'run' })).toBeNull();
+    expect(parseLiveMessage({ t: 'e', r: 'run', i: '2' })).toBeNull();
+    expect(parseLiveMessage({ t: 'd', r: 'run' })).toBeNull();
+    expect(parseLiveMessage({ t: 'd', r: 'run', h: 'north' })).toBeNull();
     expect(parseLiveMessage({ t: 'other', r: 'run' })).toBeNull();
   });
 });

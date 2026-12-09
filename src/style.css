@@ -223,6 +223,81 @@ h1 {
   line-height: 1.65;
 }
 
+/* The colour picker and the wardrobe of the player's fish. */
+.look-block {
+  margin: 0 0 16px;
+  padding: 12px 12px 11px;
+  border: 1px solid rgba(174, 255, 238, 0.12);
+  border-radius: 18px;
+  background: rgba(1, 24, 25, 0.34);
+}
+
+.look-colors {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.look-swatch {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 2px solid rgba(255, 255, 255, 0.16);
+  border-radius: 50%;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  transition: transform 120ms ease, border-color 120ms ease, box-shadow 120ms ease;
+}
+
+.look-swatch:hover {
+  border-color: rgba(255, 255, 255, 0.42);
+  transform: translateY(-1px);
+}
+
+.look-swatch.is-active {
+  border-color: #fffdf5;
+  box-shadow:
+    0 0 0 2px rgba(255, 215, 122, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+
+.look-accessories {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.look-chip {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  border: 1px solid rgba(174, 255, 238, 0.18);
+  border-radius: 11px;
+  color: #f6fffb;
+  background: rgba(9, 54, 54, 0.6);
+  font-size: 17px;
+  line-height: 1;
+  transition: transform 120ms ease, border-color 120ms ease, background 120ms ease;
+}
+
+.look-chip:hover:not(:disabled) {
+  border-color: rgba(168, 255, 239, 0.42);
+  background: rgba(12, 74, 72, 0.86);
+  transform: translateY(-1px);
+}
+
+.look-chip.is-active {
+  border-color: rgba(255, 215, 122, 0.7);
+  background: rgba(255, 215, 122, 0.16);
+}
+
+.look-chip.is-locked,
+.look-chip:disabled {
+  cursor: not-allowed;
+  opacity: 0.34;
+}
+
 .start-actions {
   display: flex;
 }
@@ -464,6 +539,23 @@ h1 {
   height: 18px;
 }
 
+/* Two icons in one: the waves show while sound is on, the cross while muted. */
+.sound-btn .sound-slash {
+  opacity: 0;
+}
+
+.sound-btn.is-muted {
+  color: rgba(216, 255, 247, 0.55);
+}
+
+.sound-btn.is-muted .sound-waves {
+  opacity: 0;
+}
+
+.sound-btn.is-muted .sound-slash {
+  opacity: 1;
+}
+
 .leave-btn {
   padding: 0 14px;
   color: #ffe5db;
@@ -527,6 +619,121 @@ h1 {
 
 #hud-rank {
   color: var(--gold);
+}
+
+.combo-chip {
+  position: relative;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 5px 9px 6px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 215, 122, 0.3);
+  border-radius: 11px;
+  color: #fff3cf;
+  background: linear-gradient(160deg, rgba(255, 215, 122, 0.18), rgba(255, 176, 58, 0.07));
+}
+
+/* Time left in the chain: it drains from full to nothing before it lapses. */
+.combo-chip::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: var(--combo-left, 0%);
+  height: 2px;
+  background: linear-gradient(90deg, #ffd77a, rgba(255, 215, 122, 0));
+  transition: width 180ms linear;
+}
+
+.combo-chip-x {
+  flex: 0 0 auto;
+  color: var(--gold);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 850;
+  letter-spacing: -0.02em;
+}
+
+.combo-chip-chain {
+  min-width: 0;
+  overflow: hidden;
+  color: rgba(255, 236, 195, 0.74);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+/* The find on the water: an arrow that points at it, its name and how far it
+   is. A find lands anywhere in the arena, so without this chip nobody knows it
+   is there. */
+.find-chip {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 8px;
+  padding: 6px 9px 7px;
+  overflow: hidden;
+  border: 1px solid rgba(143, 246, 228, 0.3);
+  border-radius: 11px;
+  color: #eafffb;
+  background: linear-gradient(160deg, rgba(143, 246, 228, 0.17), rgba(72, 210, 255, 0.06));
+}
+
+/* Time left on the water: it drains from full to nothing before the offer goes. */
+.find-chip::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: var(--find-left, 0%);
+  height: 2px;
+  background: linear-gradient(90deg, #8ff6e4, rgba(143, 246, 228, 0));
+  transition: width 180ms linear;
+}
+
+.find-chip-arrow {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  color: var(--accent);
+  filter: drop-shadow(0 0 6px rgba(143, 246, 228, 0.45));
+}
+
+.find-chip-arrow svg {
+  display: block;
+  width: 15px;
+  height: 15px;
+}
+
+.find-chip-text {
+  display: grid;
+  min-width: 0;
+}
+
+.find-chip-name {
+  overflow: hidden;
+  color: #f2fffc;
+  font-size: 10px;
+  font-weight: 750;
+  letter-spacing: 0.06em;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.find-chip-distance {
+  color: var(--muted);
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
 }
 
 .leaderboard {
@@ -613,6 +820,54 @@ h1 {
   font-weight: 800;
 }
 
+.emote-bar {
+  position: absolute;
+  right: 0;
+  bottom: calc(104px + env(safe-area-inset-bottom));
+  left: 0;
+  z-index: 13;
+  display: none;
+  width: max-content;
+  max-width: calc(100% - 32px);
+  gap: 6px;
+  margin: auto;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--panel-strong);
+  box-shadow: 0 18px 44px rgba(0, 13, 14, 0.4);
+  backdrop-filter: blur(16px);
+  pointer-events: auto;
+}
+
+.emote-bar.is-open {
+  display: flex;
+}
+
+.emote-btn {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  border: 1px solid rgba(174, 255, 238, 0.18);
+  border-radius: 13px;
+  color: #f6fffb;
+  background: rgba(9, 54, 54, 0.7);
+  font-size: 20px;
+  line-height: 1;
+  transition: transform 120ms ease, border-color 120ms ease, background 120ms ease;
+}
+
+.emote-btn:hover {
+  border-color: rgba(168, 255, 239, 0.42);
+  background: rgba(12, 74, 72, 0.86);
+  transform: translateY(-1px);
+}
+
+.emote-btn:active {
+  transform: scale(0.94);
+}
+
 .joystick {
   position: absolute;
   left: calc(20px + env(safe-area-inset-left));
@@ -653,6 +908,62 @@ h1 {
     0 8px 18px rgba(0, 17, 18, 0.34),
     inset 0 1px 0 rgba(255, 255, 255, 0.8);
   will-change: transform;
+}
+
+.action-btn {
+  position: absolute;
+  right: calc(20px + env(safe-area-inset-right));
+  bottom: calc(28px + env(safe-area-inset-bottom));
+  z-index: 13;
+  display: none;
+  width: 78px;
+  height: 78px;
+  place-items: center;
+  border: 1px solid rgba(255, 228, 161, 0.34);
+  border-radius: 50%;
+  color: rgba(255, 244, 216, 0.72);
+  background: radial-gradient(circle, rgba(255, 215, 122, 0.2), rgba(2, 29, 30, 0.62));
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 247, 222, 0.06),
+    0 18px 40px rgba(0, 12, 13, 0.36);
+  backdrop-filter: blur(10px);
+  pointer-events: auto;
+  touch-action: none;
+  transition: transform 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.action-btn svg {
+  position: relative;
+  width: 32px;
+  height: 32px;
+}
+
+/* The cooldown drains and then fills the ring again before the dash is back. */
+.action-ring {
+  position: absolute;
+  inset: -5px;
+  border-radius: 50%;
+  background: conic-gradient(
+    from -90deg,
+    rgba(255, 215, 122, 0.85) var(--dash, 100%),
+    rgba(255, 215, 122, 0.08) 0
+  );
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 3px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 3px));
+  pointer-events: none;
+}
+
+.action-btn.is-ready {
+  border-color: rgba(255, 228, 161, 0.62);
+  color: #fff4d8;
+}
+
+.action-btn.is-ready svg {
+  filter: drop-shadow(0 0 10px rgba(255, 215, 122, 0.55));
+}
+
+.action-btn:active {
+  transform: scale(0.94);
 }
 
 .game-hint {
@@ -729,6 +1040,10 @@ h1 {
 @media (pointer: coarse) {
   .joystick {
     display: block;
+  }
+
+  .action-btn {
+    display: grid;
   }
 
   .touch-hint {
@@ -863,11 +1178,36 @@ h1 {
     min-height: 32px;
   }
 
+  .emote-bar {
+    bottom: calc(146px + env(safe-area-inset-bottom));
+    gap: 5px;
+    padding: 7px;
+  }
+
+  .emote-btn {
+    width: 42px;
+    height: 42px;
+    font-size: 19px;
+  }
+
   .joystick {
     left: calc(14px + env(safe-area-inset-left));
     bottom: calc(18px + env(safe-area-inset-bottom));
     width: 112px;
     height: 112px;
+  }
+
+  .action-btn {
+    display: grid;
+    right: calc(14px + env(safe-area-inset-right));
+    bottom: calc(42px + env(safe-area-inset-bottom));
+    width: 70px;
+    height: 70px;
+  }
+
+  .action-btn svg {
+    width: 28px;
+    height: 28px;
   }
 
   .joystick-knob {
@@ -903,6 +1243,21 @@ h1 {
   .start-copy {
     margin: 12px 0 16px;
     font-size: 13px;
+  }
+
+  .look-block {
+    margin-bottom: 12px;
+    padding: 10px;
+  }
+
+  .look-swatch {
+    width: 24px;
+    height: 24px;
+  }
+
+  .look-chip {
+    width: 34px;
+    height: 34px;
   }
 
   .hof-block {

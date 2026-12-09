@@ -21,6 +21,15 @@ export const PLAYER = {
   drag: 8,
   turnSpeed: 12,
   spawnClearance: 3,
+  /** What is left of the swim speed after a fish bumps into a bank or a rock. */
+  bumpDrag: 0.28,
+} as const;
+
+export const DASH = {
+  /** Speed of a dash on its own; the stream is added on top. */
+  speed: 17,
+  durationMs: 170,
+  cooldownMs: 2_400,
 } as const;
 
 export const RULES = {
@@ -30,6 +39,16 @@ export const RULES = {
   goldenRespawnMs: 12_000,
   scoreScaleScore: 240,
   scoreScaleMax: 0.35,
+  // Drops taken one after another inside this window build a chain. Every
+  // `comboStep` drops raise the multiplier by one, up to `comboMax`.
+  comboWindowMs: 2_600,
+  comboStep: 3,
+  comboMax: 5,
+  // The stream carries a fish downstream, strongest in the middle. Lily pads
+  // drag on it, so the calm water near the banks costs speed.
+  currentStrength: 2.2,
+  maxDriftSpeed: 14,
+  lilySlow: 0.62,
 } as const;
 
 export const NET = {
@@ -49,6 +68,51 @@ export const HALL = {
   limit: 5,
   pendingKey: 'potok-hof-pending-v1',
   pendingLimit: 10,
+} as const;
+
+export const EMOTE = {
+  /** Glyphs in the palette; the HUD keys are 1 to `count`. */
+  count: 6,
+  cooldownMs: 1_200,
+  showMs: 2_400,
+} as const;
+
+export const LOOK = {
+  /** Fish hues, in degrees. The water is teal, so that band is left out. */
+  palette: [4, 26, 48, 90, 130, 205, 232, 262, 300, 336],
+  /** Labels for the colour picker. */
+  names: [
+    'Crvena',
+    'Narandžasta',
+    'Zlatna',
+    'Limeta',
+    'Zelena',
+    'Plava',
+    'Indigo',
+    'Ljubičasta',
+    'Roze',
+    'Magenta',
+  ],
+  /** Where the wardrobes of the profiles are kept in `localStorage`. */
+  storageKey: 'potok-look-v1',
+} as const;
+
+export const ACCESSORY = {
+  /** How many accessories there are; the list itself is in `accessories.ts`. */
+  count: 6,
+} as const;
+
+export const FINDS = {
+  /** One offer per bucket of this length; a bucket fits exactly one lifetime. */
+  bucketMs: 120_000,
+  /**
+   * How long a find stays on the water before it goes. A find lands on a random
+   * anchor of the arena, so it needs long enough for a fish to swim to the HUD
+   * pointer that names it.
+   */
+  lifetimeMs: 60_000,
+  /** Share of the buckets that hold a find at all. */
+  chance: 0.9,
 } as const;
 
 export const RENDER = {

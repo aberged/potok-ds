@@ -1,4 +1,4 @@
-import { WORLD } from './config';
+import { ACCESSORY, EMOTE, LOOK, WORLD } from './config';
 
 export type LiveStateMessage = {
   t: 's';
@@ -7,6 +7,10 @@ export type LiveStateMessage = {
   z: number;
   h: number;
   s: number;
+  /** Colour of the fish, an index into `LOOK.palette`. */
+  c: number;
+  /** Worn accessory, an index into `ACCESSORIES`; `-1` for none. */
+  a: number;
 };
 
 export type LiveTakeMessage = {
@@ -15,7 +19,32 @@ export type LiveTakeMessage = {
   a: number;
 };
 
-export type LiveMsg = LiveStateMessage | LiveTakeMessage;
+export type LiveEmoteMessage = {
+  t: 'e';
+  r: string;
+  /** Index into the shared palette. */
+  i: number;
+};
+
+export type LiveDashMessage = {
+  t: 'd';
+  r: string;
+  h: number;
+};
+
+export type LiveFindMessage = {
+  t: 'a';
+  r: string;
+  /** Slot of the find that was picked up, as `<bucket>:<accessory>`. */
+  s: string;
+};
+
+export type LiveMsg =
+  | LiveStateMessage
+  | LiveTakeMessage
+  | LiveEmoteMessage
+  | LiveDashMessage
+  | LiveFindMessage;
 
 export type RemoteSnapshot = {
   at: number;
@@ -78,6 +107,10 @@ export function parseLiveMessage(value: unknown): LiveMsg | null {
       z: clamp(value.z, -WORLD.playZ - 2, WORLD.playZ + 2),
       h: normalizeHeading(value.h),
       s: Math.round(clamp(value.s, 0, WORLD.maxScore)),
+      // An older client sends neither field; the first colour and no hat are
+      // a sensible stand-in.
+      c: finiteNumber(value.c) ? Math.round(clamp(value.c, 0, LOOK.palette.length - 1)) : 0,
+      a: finiteNumber(value.a) ? Math.round(clamp(value.a, -1, ACCESSORY.count - 1)) : -1,
     };
   }
 
@@ -90,6 +123,42 @@ export function parseLiveMessage(value: unknown): LiveMsg | null {
       t: 'k',
       r: runId,
       a: Math.round(clamp(value.a, 0, 63)),
+    };
+  }
+
+  if (value.t === 'e') {
+    if (!finiteNumber(value.i)) {
+      return null;
+    }
+
+    return {
+      t: 'e',
+      r: runId,
+      i: Math.round(clamp(value.i, 0, EMOTE.count - 1)),
+    };
+  }
+
+  if (value.t === 'd') {
+    if (!finiteNumber(value.h)) {
+      return null;
+    }
+
+    return {
+      t: 'd',
+      r: runId,
+      h: normalizeHeading(value.h),
+    };
+  }
+
+  if (value.t === 'a') {
+    if (typeof value.s !== 'string' || value.s.length < 1 || value.s.length > 64) {
+      return null;
+    }
+
+    return {
+      t: 'a',
+      r: runId,
+      s: value.s,
     };
   }
 

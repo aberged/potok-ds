@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { WORLD } from './config';
-import { PlayerFish } from './fish';
+import { FINDS, WORLD } from './config';
+import { createAccessoryMesh, PlayerFish } from './fish';
 import { generateWorld, type WorldLayout } from './world';
 
 type PickupVisual = {
@@ -25,10 +25,31 @@ type LeafVisual = {
   rotation: number;
 };
 
+type FlowVisual = {
+  mesh: THREE.Mesh;
+  /** Radians a second the ring turns; 0 for a rapid. */
+  spin: number;
+  phase: number;
+};
+
+/** A dash burst: one ring and a handful of bubbles, reused from a pool. */
+type BurstVisual = {
+  group: THREE.Group;
+  ring: THREE.Mesh;
+  ringMaterial: THREE.MeshBasicMaterial;
+  bubbles: THREE.Mesh[];
+  bubbleMaterial: THREE.MeshBasicMaterial;
+  startedAt: number;
+};
+
 const cameraFollow = 5.2;
 
 /** How long a drop takes to grow back into place after it respawns. */
 const PICKUP_GROW_SECONDS = 0.28;
+
+/** How long a dash leaves its mark on the water. */
+const BURST_SECONDS = 0.55;
+const BURST_POOL = 8;
 
 // A phone draws the arena every frame on a small battery, so it does not get
 // the full pixel ratio a desktop can afford.
@@ -124,6 +145,24 @@ function makeHaloTexture(): THREE.CanvasTexture {
   });
 }
 
+// Streaks of foam for the moving water. The canvas starts transparent, so only
+// the streaks glow and the water texture shows through.
+function makeFlowTexture(): THREE.CanvasTexture {
+  return canvasTexture(256, 256, (context) => {
+    for (let streak = 0; streak < 34; streak += 1) {
+      const x = (streak * 97) % 256;
+      const y = (streak * 61) % 256;
+      const length = 24 + (streak % 5) * 20;
+      context.strokeStyle = `rgba(198, 255, 246, ${0.06 + (streak % 4) * 0.025})`;
+      context.lineWidth = 1 + (streak % 2);
+      context.beginPath();
+      context.moveTo(x, y);
+      context.lineTo(x + Math.sin(streak * 1.7) * 5, y + length);
+      context.stroke();
+    }
+  });
+}
+
 export class PotokScene {
   readonly layout: WorldLayout;
   readonly renderer: THREE.WebGLRenderer;
@@ -135,6 +174,17 @@ export class PotokScene {
   private readonly resizeObserver: ResizeObserver;
   private readonly pickupVisuals = new Map<number, PickupVisual>();
   private readonly leaves: LeafVisual[] = [];
+  private readonly flowVisuals: FlowVisual[] = [];
+  private readonly bursts: BurstVisual[] = [];
+  private nextBurst = 0;
+  private readonly findGroup: THREE.Group;
+  private readonly findHalo: THREE.Sprite;
+  private readonly findRing: THREE.Mesh;
+  private readonly findRingMaterial: THREE.MeshBasicMaterial;
+  private findMesh: THREE.Object3D | null = null;
+  private findExpiresAt = 0;
+  /** Materials whose foam texture scrolls; `speed` is in UV a second. */
+  private readonly flowMaterials: { material: THREE.MeshBasicMaterial; speed: number }[] = [];
   private readonly foamMaterials: THREE.MeshBasicMaterial[] = [];
   private readonly waterTexture: THREE.CanvasTexture;
   private readonly target = new THREE.Vector3(0, 0, 0);
@@ -201,7 +251,36 @@ export class PotokScene {
     this.buildTrees();
     this.buildLilies();
     this.buildLeaves();
+    this.buildCurrents();
+    this.buildBursts();
     this.buildPickups();
+
+    // The find on the water: one group reused for whichever accessory is up.
+    this.findRingMaterial = new THREE.MeshBasicMaterial({
+      color: 0xffe4a1,
+      transparent: true,
+      opacity: 0.4,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+    });
+    this.findRing = new THREE.Mesh(new THREE.RingGeometry(0.66, 0.86, 32), this.findRingMaterial);
+    this.findRing.rotation.x = -Math.PI / 2;
+    this.findHalo = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: makeHaloTexture(),
+        color: 0xffe4a1,
+        transparent: true,
+        depthWrite: false,
+        opacity: 0.8,
+        blending: THREE.AdditiveBlending,
+      }),
+    );
+    this.findHalo.scale.setScalar(2.4);
+    this.findGroup = new THREE.Group();
+    this.findGroup.add(this.findHalo, this.findRing);
+    this.findGroup.visible = false;
+    this.scene.add(this.findGroup);
 
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(host);
@@ -249,6 +328,52 @@ export class PotokScene {
     }
   }
 
+  /** Puts a find on the water; it stays until `hideFind` or its expiry. */
+  showFind(accessory: number, x: number, z: number, expiresAt: number): void {
+    if (this.findMesh) {
+      this.findMesh.removeFromParent();
+      this.findMesh = null;
+    }
+
+    const mesh = createAccessoryMesh(accessory);
+    if (mesh) {
+      mesh.scale.multiplyScalar(2.4);
+      this.findGroup.add(mesh);
+      this.findMesh = mesh;
+    }
+
+    this.findGroup.position.set(x, 0.85, z);
+    this.findGroup.visible = true;
+    this.findExpiresAt = expiresAt;
+  }
+
+  hideFind(): void {
+    this.findGroup.visible = false;
+    this.findExpiresAt = 0;
+  }
+
+  /** A ring and bubbles where a fish dashed; the pool recycles the oldest. */
+  spawnBurst(x: number, z: number, heading: number, color: number): void {
+    if (this.bursts.length === 0) {
+      return;
+    }
+
+    const burst = this.bursts[this.nextBurst % this.bursts.length];
+    this.nextBurst += 1;
+    if (!burst) {
+      return;
+    }
+
+    burst.group.position.set(x, 0.07, z);
+    burst.group.rotation.y = heading;
+    burst.group.visible = true;
+    burst.ringMaterial.color.setHex(color);
+    burst.bubbleMaterial.color.setHex(color);
+    burst.ringMaterial.opacity = 0.55;
+    burst.bubbleMaterial.opacity = 0.5;
+    burst.startedAt = this.lastTime;
+  }
+
   setFocus(x: number, z: number): void {
     this.idle = false;
     this.desired.set(x, 0, z);
@@ -291,6 +416,72 @@ export class PotokScene {
       leaf.mesh.position.x = leaf.x + Math.sin(time * 0.45 + leaf.phase) * 0.18;
       leaf.mesh.position.z = leaf.z;
       leaf.mesh.rotation.z = leaf.rotation + Math.sin(time * 0.5 + leaf.phase) * 0.25;
+    }
+
+    // The foam of the stream runs downstream, so the texture scrolls with it.
+    for (const flow of this.flowMaterials) {
+      const map = flow.material.map;
+      if (map) {
+        map.offset.y -= flow.speed * dt;
+      }
+    }
+
+    for (const visual of this.flowVisuals) {
+      visual.mesh.rotation.z += visual.spin * dt;
+      visual.mesh.scale.setScalar(1 + Math.sin(time * 0.8 + visual.phase) * 0.03);
+    }
+
+    if (this.findGroup.visible) {
+      const left = this.findExpiresAt - Date.now();
+      if (left <= 0) {
+        this.hideFind();
+      } else {
+        // The ring closes as the find runs out, so its time is visible.
+        const life = Math.min(1, left / FINDS.lifetimeMs);
+        this.findGroup.rotation.y += dt * 0.9;
+        this.findGroup.position.y = 0.85 + Math.sin(time * 2.4) * 0.08;
+        this.findHalo.scale.setScalar(2.2 + Math.sin(time * 3.1) * 0.16);
+        this.findHalo.material.opacity = 0.5 + life * 0.4;
+        this.findRing.scale.setScalar(0.45 + life * 0.75);
+        this.findRingMaterial.opacity = 0.18 + life * 0.35;
+      }
+    }
+
+    for (const burst of this.bursts) {
+      if (!burst.group.visible) {
+        continue;
+      }
+
+      // A burst spawned before the first frame has no start time yet.
+      const started = Number.isFinite(burst.startedAt) ? burst.startedAt : time;
+      const age = (time - started) / BURST_SECONDS;
+      if (age >= 1) {
+        burst.group.visible = false;
+        burst.ringMaterial.opacity = 0;
+        burst.bubbleMaterial.opacity = 0;
+        continue;
+      }
+
+      const fade = 1 - age;
+      burst.ringMaterial.opacity = 0.55 * fade;
+      burst.bubbleMaterial.opacity = 0.5 * fade;
+      burst.ring.scale.setScalar(0.75 + age * 1.9);
+
+      const spread = 0.45 + age * 1.35;
+      for (let index = 0; index < burst.bubbles.length; index += 1) {
+        const bubble = burst.bubbles[index];
+        if (!bubble) {
+          continue;
+        }
+
+        const angle = (index / burst.bubbles.length) * Math.PI * 2;
+        bubble.position.set(
+          Math.cos(angle) * spread * 0.9,
+          0.16 + age * 0.45,
+          Math.sin(angle) * spread * 0.55,
+        );
+        bubble.scale.setScalar(1 - age * 0.65);
+      }
     }
 
     if (this.idle) {
@@ -478,6 +669,15 @@ export class PotokScene {
       roughness: 0.86,
     });
     const geometry = new THREE.CircleGeometry(0.8, 7);
+    // The ring under a pad is the drag it puts on a fish swimming over it.
+    const rippleMaterial = new THREE.MeshBasicMaterial({
+      color: 0xd3fff8,
+      transparent: true,
+      opacity: 0.1,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const rippleGeometry = new THREE.RingGeometry(0.86, 0.98, 18);
 
     for (const lily of this.layout.lilies) {
       const mesh = new THREE.Mesh(geometry, material);
@@ -486,6 +686,12 @@ export class PotokScene {
       mesh.position.set(lily.x, 0.06, lily.z);
       mesh.scale.setScalar(lily.scale);
       this.scene.add(mesh);
+
+      const ripple = new THREE.Mesh(rippleGeometry, rippleMaterial);
+      ripple.rotation.x = -Math.PI / 2;
+      ripple.position.set(lily.x, 0.05, lily.z);
+      ripple.scale.setScalar(lily.scale);
+      this.scene.add(ripple);
     }
   }
 
@@ -511,6 +717,121 @@ export class PotokScene {
         speed: leaf.speed,
         phase: leaf.phase,
         rotation: leaf.rotation,
+      });
+    }
+  }
+
+  private buildCurrents(): void {
+    const stream = makeFlowTexture();
+    stream.repeat.set(2, 6);
+    const streamMaterial = new THREE.MeshBasicMaterial({
+      map: stream,
+      transparent: true,
+      opacity: 0.15,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+    });
+    this.flowMaterials.push({ material: streamMaterial, speed: 0.1 });
+
+    // One long ribbon down the middle of the river: the matica the fish ride.
+    const ribbon = new THREE.Mesh(
+      new THREE.PlaneGeometry(WORLD.waterWidth * 0.9, WORLD.waterLength),
+      streamMaterial,
+    );
+    ribbon.rotation.x = -Math.PI / 2;
+    ribbon.position.y = 0.03;
+    this.scene.add(ribbon);
+
+    for (const zone of this.layout.currents) {
+      if (zone.kind === 'whirl') {
+        const material = new THREE.MeshBasicMaterial({
+          color: 0xbdfcf2,
+          transparent: true,
+          opacity: 0.14,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+          side: THREE.DoubleSide,
+        });
+        this.foamMaterials.push(material);
+
+        const mesh = new THREE.Mesh(
+          new THREE.RingGeometry(zone.radius * 0.42, zone.radius * 0.66, 44),
+          material,
+        );
+        mesh.rotation.x = -Math.PI / 2;
+        mesh.position.set(zone.x, 0.045, zone.z);
+        this.scene.add(mesh);
+        // A positive strength turns one way, a negative one the other.
+        this.flowVisuals.push({ mesh, spin: -zone.strength * 0.22, phase: zone.x + zone.z });
+        continue;
+      }
+
+      const texture = makeFlowTexture();
+      texture.repeat.set(2, 3);
+      const material = new THREE.MeshBasicMaterial({
+        map: texture,
+        transparent: true,
+        opacity: 0.2,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+      });
+      this.flowMaterials.push({ material, speed: 0.18 });
+
+      const mesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(zone.radius * 0.85, zone.radius * 1.3),
+        material,
+      );
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.position.set(zone.x, 0.05, zone.z);
+      this.scene.add(mesh);
+      this.flowVisuals.push({ mesh, spin: 0, phase: zone.x - zone.z });
+    }
+  }
+
+  private buildBursts(): void {
+    const ringGeometry = new THREE.RingGeometry(0.55, 0.86, 24);
+    const bubbleGeometry = new THREE.SphereGeometry(0.16, 6, 5);
+
+    for (let index = 0; index < BURST_POOL; index += 1) {
+      const group = new THREE.Group();
+
+      const ringMaterial = new THREE.MeshBasicMaterial({
+        color: 0xffe4a1,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+      });
+      const ring = new THREE.Mesh(ringGeometry, ringMaterial);
+      ring.rotation.x = -Math.PI / 2;
+      group.add(ring);
+
+      const bubbleMaterial = new THREE.MeshBasicMaterial({
+        color: 0xffe4a1,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      });
+      const bubbles: THREE.Mesh[] = [];
+      for (let bubble = 0; bubble < 5; bubble += 1) {
+        const mesh = new THREE.Mesh(bubbleGeometry, bubbleMaterial);
+        bubbles.push(mesh);
+        group.add(mesh);
+      }
+
+      group.visible = false;
+      this.scene.add(group);
+      this.bursts.push({
+        group,
+        ring,
+        ringMaterial,
+        bubbles,
+        bubbleMaterial,
+        startedAt: Number.NEGATIVE_INFINITY,
       });
     }
   }

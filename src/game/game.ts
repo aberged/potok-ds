@@ -1,5 +1,18 @@
-import { NET, PLAYER, RENDER, RULES, WORLD } from './config';
+import { DASH, NET, PLAYER, RENDER, RULES, WORLD } from './config';
+import type { GameSound, SoundDetail } from './audio';
+import {
+  COMBO_IDLE,
+  comboActive,
+  comboRemainingMs,
+  comboValue,
+  registerPickup,
+  type ComboState,
+} from './combo';
+import { findPointer } from './compass';
+import { canEmote, clampEmote } from './emotes';
+import { findAt, type WorldFind } from './finds';
 import { PlayerFish } from './fish';
+import { defaultLook, normalizeLook, type FishLook } from './looks';
 import { InputController, screenAxesToWorld } from './input';
 import { buildLeaderView, type LeaderEntry, type LeaderRow } from './leaderboard';
 import { makeRunId } from './hof';
@@ -19,7 +32,14 @@ import {
   type RemoteSnapshot,
 } from './protocol';
 import { PotokScene } from './scene';
-import { findSpawn, pickupDistanceSquared, resolvePosition } from './world';
+import {
+  advancePosition,
+  currentAt,
+  dragBlockedSwim,
+  findSpawn,
+  pickupDistanceSquared,
+  slowFactorAt,
+} from './world';
 
 export type LocalProfile = {
   id: number;
@@ -37,6 +57,28 @@ export type HudState = {
   players: number;
   timeMs: number;
   leaderboard: LeaderRow[];
+  /** The chain of drops: how long it lasts and what it pays. */
+  combo: { chain: number; multiplier: number; remainingMs: number };
+  /** Time until the dash is ready again; 0 when it can fire. */
+  dashReadyInMs: number;
+  /** The accessory waiting on the water, or `null` between two of them. */
+  find: FindHint | null;
+};
+
+/**
+ * Where the find lies, as the HUD needs it: an arrow that points at it and how
+ * far the fish still has to swim. A find sits somewhere in the whole arena, so
+ * the chip is the only way to know it is there at all.
+ */
+export type FindHint = {
+  /** Rotation for the HUD arrow: 0 points up the screen, positive is clockwise. */
+  angle: number;
+  /** Ground distance between the fish and the find, in world units. */
+  distance: number;
+  /** Index into `ACCESSORIES`, so the HUD can name it. */
+  accessory: number;
+  /** How long it is still on the water. */
+  remainingMs: number;
 };
 
 export type GameOptions = {
@@ -47,6 +89,9 @@ export type GameOptions = {
   send: (message: LiveMsg) => void;
   onHud: (state: HudState) => void;
   onScore: (score: number, runId: string) => void;
+  onSound?: (sound: GameSound, detail?: SoundDetail) => void;
+  /** The fish swam into an accessory that was lying on the water. */
+  onFind?: (accessory: number) => void;
   onError: (message: string) => void;
 };
 
@@ -55,6 +100,7 @@ type RemotePlayer = {
   username: string;
   fish: PlayerFish;
   score: number;
+  color: number;
   runId: string;
   snapshots: RemoteSnapshot[];
   lastAt: number;
@@ -96,6 +142,15 @@ export class PotokGame {
   private localProfile: LocalProfile | null = null;
   private runId = '';
   private score = 0;
+  private combo: ComboState = COMBO_IDLE;
+  private look: FishLook | null = null;
+  private find: WorldFind | null = null;
+  private findCheckedAt = 0;
+  private readonly findTaken = new Set<string>();
+  private dashUntil = 0;
+  private dashReadyAt = 0;
+  private dashX = 0;
+  private dashZ = 0;
   private running = false;
   private paused = false;
   private roomCount = 0;
@@ -104,6 +159,7 @@ export class PotokGame {
   private lastSend = 0;
   private lastHud = 0;
   private lastIdleFrame = 0;
+  private lastEmoteAt = 0;
   private hudDirty = true;
 
   constructor(options: GameOptions) {
@@ -130,16 +186,29 @@ export class PotokGame {
     this.localProfile = profile;
     this.runId = makeRunId();
     this.score = 0;
+    this.combo = COMBO_IDLE;
+    this.dashUntil = 0;
+    this.dashReadyAt = 0;
+    this.dashX = 0;
+    this.dashZ = 0;
     this.running = true;
     this.paused = false;
     this.roomCount = Math.max(this.roomCount, 1);
     this.startTime = now;
     this.lastSend = 0;
     this.lastHud = 0;
+    this.lastEmoteAt = 0;
     this.hudDirty = true;
 
+    // The find schedule is wall-clock, so a new run re-reads it from scratch.
+    this.find = null;
+    this.findCheckedAt = 0;
+    this.findTaken.clear();
+    this.scene.hideFind();
+
     const spawn = findSpawn(this.scene.layout, profile.id);
-    const fish = new PlayerFish(profile.id, profile.username, true);
+    const look = this.look ?? defaultLook(profile.id);
+    const fish = new PlayerFish(profile.id, profile.username, true, look);
     fish.setPosition(spawn.x, spawn.z);
     this.scene.addFish(fish);
     this.local = { fish, x: spawn.x, z: spawn.z, vx: 0, vz: 0, heading: 0 };
@@ -184,6 +253,10 @@ export class PotokGame {
     }
     this.remote.clear();
     this.score = 0;
+    this.combo = COMBO_IDLE;
+    this.find = null;
+    this.findTaken.clear();
+    this.scene.hideFind();
     this.localProfile = null;
     this.runId = '';
     this.roomCount = 0;
@@ -231,7 +304,10 @@ export class PotokGame {
     if (message.t === 's') {
       let player = this.remote.get(sender.profile_id);
       if (!player) {
-        const fish = new PlayerFish(sender.profile_id, sender.username, false);
+        const fish = new PlayerFish(sender.profile_id, sender.username, false, {
+          color: message.c,
+          accessory: message.a,
+        });
         fish.setPosition(message.x, message.z);
         this.scene.addFish(fish);
         player = {
@@ -239,6 +315,7 @@ export class PotokGame {
           username: sender.username,
           fish,
           score: message.s,
+          color: message.c,
           runId: message.r,
           snapshots: [],
           lastAt: now,
@@ -260,7 +337,11 @@ export class PotokGame {
       }
 
       player.score = message.s;
+      player.color = message.c;
       player.fish.setScore(message.s);
+      // The look rides along with the state, so it heals itself if a message
+      // was dropped.
+      player.fish.setLook({ color: message.c, accessory: message.a });
       player.fish.setVisible(true);
       player.snapshots.push({ at: now, x: message.x, z: message.z, h: message.h });
       if (player.snapshots.length > 10) {
@@ -269,6 +350,30 @@ export class PotokGame {
       player.lastAt = now;
       player.visible = true;
       this.hudDirty = true;
+      return;
+    }
+
+    if (message.t === 'e') {
+      const player = this.remote.get(sender.profile_id);
+      player?.fish.showEmote(message.i, now / 1000);
+      return;
+    }
+
+    if (message.t === 'd') {
+      const player = this.remote.get(sender.profile_id);
+      if (player) {
+        const position = player.fish.group.position;
+        this.scene.spawnBurst(position.x, position.z, message.h, 0xc8fff4);
+      }
+      return;
+    }
+
+    if (message.t === 'a') {
+      // Someone picked the find up: it is gone for everyone until the next one.
+      if (message.s === this.find?.id) {
+        this.findTaken.add(message.s);
+        this.scene.hideFind();
+      }
       return;
     }
 
@@ -290,6 +395,37 @@ export class PotokGame {
 
   clearInput(): void {
     this.input.clear();
+  }
+
+  /** Recolours the local fish and tells the room on the next state message. */
+  setLook(look: FishLook): void {
+    this.look = normalizeLook(look);
+    this.local?.fish.setLook(this.look);
+    this.hudDirty = true;
+    this.sendState();
+  }
+
+  /** The dash button and the keyboard both land here. */
+  dash(): void {
+    this.input.queueAction();
+  }
+
+  /** One emote per cooldown, so a held key cannot flood the room. */
+  sendEmote(index: number): void {
+    if (!this.running || !this.local || !this.runId) {
+      return;
+    }
+
+    const now = performance.now();
+    if (!canEmote(this.lastEmoteAt, now)) {
+      return;
+    }
+
+    this.lastEmoteAt = now;
+    const glyph = clampEmote(index);
+    this.local.fish.showEmote(glyph, now / 1000);
+    this.options.send({ t: 'e', r: this.runId, i: glyph });
+    this.options.onSound?.('emote');
   }
 
   private readonly frame = (now: number): void => {
@@ -329,6 +465,12 @@ export class PotokGame {
     const desiredVz = direction.z * PLAYER.maxSpeed;
     const local = this.local;
 
+    if (this.input.takeAction()) {
+      this.tryDash(direction, now);
+    }
+
+    const dashing = now < this.dashUntil;
+
     if (Math.hypot(axes.x, axes.y) > 0.03) {
       local.vx = moveToward(local.vx, desiredVx, PLAYER.acceleration * delta);
       local.vz = moveToward(local.vz, desiredVz, PLAYER.acceleration * delta);
@@ -338,23 +480,49 @@ export class PotokGame {
       local.vz *= damp;
     }
 
-    const requestedX = local.x + local.vx * delta;
-    const requestedZ = local.z + local.vz * delta;
-    const resolved = resolvePosition(requestedX, requestedZ, WORLD.fishRadius, this.scene.layout.rocks);
-
-    if (Math.abs(resolved.x - requestedX) > 0.001) {
-      local.vx *= 0.28;
+    // Swimming and the stream are added apart: the stream keeps pushing while
+    // the fish stops paddling, and a lily pad only drags on the paddling.
+    const layout = this.scene.layout;
+    const flow = currentAt(layout, local.x, local.z);
+    const slow = slowFactorAt(layout, local.x, local.z);
+    let driftX = local.vx * slow + flow.x;
+    let driftZ = local.vz * slow + flow.z;
+    if (dashing) {
+      // A dash replaces the paddling for its moment; the stream still carries.
+      driftX = this.dashX * DASH.speed + flow.x;
+      driftZ = this.dashZ * DASH.speed + flow.z;
     }
-    if (Math.abs(resolved.z - requestedZ) > 0.001) {
-      local.vz *= 0.28;
+    const drift = Math.hypot(driftX, driftZ);
+    // The stream never carries a fish faster than the drift limit; a dash may.
+    if (!dashing && drift > RULES.maxDriftSpeed) {
+      const scale = RULES.maxDriftSpeed / drift;
+      driftX *= scale;
+      driftZ *= scale;
     }
 
-    local.x = resolved.x;
-    local.z = resolved.z;
+    // A long step (a dash, or a frame that arrived late) is walked in pieces,
+    // so the endpoint cannot land on the far side of a rock.
+    const moved = advancePosition(
+      local.x,
+      local.z,
+      driftX,
+      driftZ,
+      delta,
+      WORLD.fishRadius,
+      layout.rocks,
+    );
 
-    const speed = Math.hypot(local.vx, local.vz);
+    // Only the axis that was stopped loses speed, and only when the fish was
+    // swimming into it; a stream pushing a fish onto a bank must not pin it.
+    local.vx = dragBlockedSwim(local.vx, driftX, moved.blockedX);
+    local.vz = dragBlockedSwim(local.vz, driftZ, moved.blockedZ);
+
+    local.x = moved.x;
+    local.z = moved.z;
+
+    const speed = Math.hypot(driftX, driftZ);
     if (speed > 0.35) {
-      const targetHeading = Math.atan2(local.vx, local.vz);
+      const targetHeading = Math.atan2(driftX, driftZ);
       const turn = Math.min(1, PLAYER.turnSpeed * delta);
       local.heading += shortestAngleDelta(local.heading, targetHeading) * turn;
     }
@@ -364,7 +532,9 @@ export class PotokGame {
     local.fish.setScore(this.score);
     local.fish.update(now / 1000, speed);
 
-    this.scene.setFocus(local.x + local.vx * 0.14, local.z + local.vz * 0.14);
+    this.scene.setFocus(local.x + driftX * 0.14, local.z + driftZ * 0.14);
+
+    this.refreshFind(now);
 
     for (const drop of this.pickups) {
       const phase = pickupPhase(drop.awayUntil, now);
@@ -384,6 +554,18 @@ export class PotokGame {
       const hitRadius = WORLD.pickupRadius + WORLD.fishRadius + drop.scale * 0.25;
       if (distance <= hitRadius * hitRadius) {
         this.collectPickup(drop, now);
+      }
+    }
+
+    const find = this.find;
+    if (find && !this.findTaken.has(find.id) && Date.now() < find.expiresAt) {
+      const anchor = layout.pickups[find.anchor];
+      if (anchor) {
+        const distance = pickupDistanceSquared(local.x, local.z, anchor);
+        const hitRadius = WORLD.pickupRadius + WORLD.fishRadius + 0.35;
+        if (distance <= hitRadius * hitRadius) {
+          this.collectFind(find);
+        }
       }
     }
 
@@ -422,15 +604,116 @@ export class PotokGame {
       this.sendState();
       this.lastSend = now;
     }
+
+    // The chain lapses on its own, and the chip in the HUD has to go with it.
+    if (this.combo.chain > 0 && !comboActive(this.combo, now)) {
+      this.combo = COMBO_IDLE;
+      this.hudDirty = true;
+    }
+  }
+
+  private tryDash(direction: { x: number; z: number }, now: number): void {
+    if (!this.local || !this.runId || now < this.dashReadyAt) {
+      return;
+    }
+
+    // A dash follows the stick when it is pushed, otherwise the way the fish looks.
+    const aimed = Math.hypot(direction.x, direction.z) > 0.01;
+    const heading = aimed ? Math.atan2(direction.x, direction.z) : this.local.heading;
+    this.dashX = Math.sin(heading);
+    this.dashZ = Math.cos(heading);
+    this.dashUntil = now + DASH.durationMs;
+    this.dashReadyAt = now + DASH.cooldownMs;
+    this.local.heading = heading;
+    this.scene.spawnBurst(this.local.x, this.local.z, heading, 0xffe4a1);
+    this.options.send({ t: 'd', r: this.runId, h: heading });
+    this.options.onSound?.('dash');
+    this.hudDirty = true;
+  }
+
+  /**
+   * Picks up the find that is on the water right now. The schedule is the same
+   * on every client, so the id in the message names the same offer for all.
+   */
+  private refreshFind(now: number): void {
+    if (now - this.findCheckedAt < 500) {
+      return;
+    }
+    this.findCheckedAt = now;
+
+    const layout = this.scene.layout;
+    const next = findAt(layout.seed, Date.now(), layout.pickups.length);
+    if (next?.id === this.find?.id) {
+      return;
+    }
+
+    this.find = next;
+    this.findTaken.clear();
+
+    if (!next) {
+      this.scene.hideFind();
+      return;
+    }
+
+    const anchor = layout.pickups[next.anchor];
+    if (!anchor) {
+      this.scene.hideFind();
+      return;
+    }
+
+    this.scene.showFind(next.accessory, anchor.x, anchor.z, next.expiresAt);
+    this.hudDirty = true;
+  }
+
+  private collectFind(find: WorldFind): void {
+    this.findTaken.add(find.id);
+    this.scene.hideFind();
+    this.hudDirty = true;
+    this.options.onFind?.(find.accessory);
+    this.options.onSound?.('find');
+    // Cosmetic only, so the find never touches the score or the hall of fame.
+    this.options.send({ t: 'a', r: this.runId, s: find.id });
+  }
+
+  /**
+   * The find as the HUD pointer needs it, or `null` once it is taken or gone.
+   * The arrow points at the anchor the schedule picked, so the chip appears and
+   * disappears with the offer itself.
+   */
+  private findHint(): FindHint | null {
+    const find = this.find;
+    const local = this.local;
+    if (!find || !local || this.findTaken.has(find.id)) {
+      return null;
+    }
+
+    const remainingMs = find.expiresAt - Date.now();
+    const anchor = this.scene.layout.pickups[find.anchor];
+    if (remainingMs <= 0 || !anchor) {
+      return null;
+    }
+
+    const pointer = findPointer({ x: local.x, z: local.z }, anchor);
+    return {
+      angle: pointer.angle,
+      distance: pointer.distance,
+      accessory: find.accessory,
+      remainingMs,
+    };
   }
 
   private collectPickup(drop: ArenaPickup, now: number): void {
     hidePickup(drop, now);
     this.scene.hidePickup(drop.id);
-    this.score = Math.min(WORLD.maxScore, this.score + pickupValue(drop.kind));
+    this.combo = registerPickup(this.combo, now);
+    const gained = comboValue(pickupValue(drop.kind), this.combo.multiplier);
+    this.score = Math.min(WORLD.maxScore, this.score + gained);
     this.local?.fish.setScore(this.score);
     this.hudDirty = true;
     this.options.onScore(this.score, this.runId);
+    this.options.onSound?.(drop.kind === 'golden' ? 'golden' : 'pickup', {
+      chain: this.combo.chain,
+    });
     // The index names the anchor that was emptied: drops move between anchors.
     this.options.send({ t: 'k', r: this.runId, a: drop.anchor });
     this.sendState();
@@ -448,6 +731,8 @@ export class PotokGame {
       z: this.local.z,
       h: this.local.heading,
       s: this.score,
+      c: this.look?.color ?? 0,
+      a: this.look?.accessory ?? -1,
     });
   }
 
@@ -461,6 +746,9 @@ export class PotokGame {
           players: 0,
           timeMs: 0,
           leaderboard: [],
+          combo: { chain: 0, multiplier: 1, remainingMs: 0 },
+          dashReadyInMs: 0,
+          find: null,
         });
       }
       return;
@@ -476,11 +764,17 @@ export class PotokGame {
         profileId: player.profileId,
         username: player.username,
         score: player.score,
+        color: player.color,
       });
     }
 
     const leader = buildLeaderView(
-      { profileId: this.localProfile.id, username: this.localProfile.username, score: this.score },
+      {
+        profileId: this.localProfile.id,
+        username: this.localProfile.username,
+        score: this.score,
+        color: this.look?.color ?? 0,
+      },
       others,
     );
 
@@ -491,6 +785,13 @@ export class PotokGame {
       players: Math.max(this.roomCount, leader.total),
       timeMs: now - this.startTime,
       leaderboard: leader.rows,
+      combo: {
+        chain: this.combo.chain,
+        multiplier: this.combo.multiplier,
+        remainingMs: comboRemainingMs(this.combo, now),
+      },
+      dashReadyInMs: Math.max(0, this.dashReadyAt - now),
+      find: this.findHint(),
     });
     this.lastHud = now;
     this.hudDirty = false;
