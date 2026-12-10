@@ -194,15 +194,34 @@ function buildAccessory(index: number): THREE.Group | null {
       break;
     }
     case 4: {
-      // Naočare
-      const frame = new THREE.MeshStandardMaterial({ color: 0x11181f, roughness: 0.4, metalness: 0.3 });
+      // Naočare: two lenses in front of the eyes with tinted glass, a bridge
+      // across the nose and two temples. The body is an ellipsoid (0.66 x 0.45
+      // x 0.90 around z = 0.1) and the head surface on the centre line sits at
+      // z = 0.90, so the frame has to hang at z = 0.90 to be seen at all; the
+      // eyes reach z = 0.85 and the pupils 0.895, which keeps them behind the
+      // glass. Tinted glass is transparent and does not write depth, so the eye
+      // drawn first still shows through.
+      const frame = new THREE.MeshStandardMaterial({ color: 0x11181f, roughness: 0.3, metalness: 0.55 });
+      const glass = new THREE.MeshStandardMaterial({
+        color: 0x0b1a24,
+        roughness: 0.15,
+        metalness: 0.7,
+        transparent: true,
+        opacity: 0.55,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
       for (const side of [-1, 1]) {
-        const lens = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.03, 6, 14), frame);
-        lens.position.set(side * 0.3, 0.2, 0.74);
-        group.add(lens);
+        const lens = new THREE.Mesh(new THREE.TorusGeometry(0.19, 0.05, 8, 18), frame);
+        lens.position.set(side * 0.3, 0.19, 0.9);
+        const tint = new THREE.Mesh(new THREE.CircleGeometry(0.145, 18), glass);
+        tint.position.set(side * 0.3, 0.19, 0.91);
+        const temple = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 0.3), frame);
+        temple.position.set(side * 0.46, 0.24, 0.75);
+        group.add(lens, tint, temple);
       }
-      const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.035, 0.035), frame);
-      bridge.position.set(0, 0.21, 0.74);
+      const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.05, 0.05), frame);
+      bridge.position.set(0, 0.235, 0.9);
       group.add(bridge);
       break;
     }
