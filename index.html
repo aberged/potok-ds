@@ -108,6 +108,12 @@
               <path class="sound-slash" d="M15.2 9.6l4.8 4.8m0-4.8-4.8 4.8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
             </svg>
           </button>
+          <button id="btn-chat" class="icon-btn" type="button" aria-label="Napiši poruku" aria-expanded="false">
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M20 12.4c0 3.2-3.6 5.8-8 5.8-1 0-2-.14-2.9-.4L5.2 20l.9-3.1C4.6 15.8 4 14.2 4 12.4 4 9.2 7.6 6.6 12 6.6s8 2.6 8 5.8Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+              <path d="M8.6 12.2h6.8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+            </svg>
+          </button>
           <button id="btn-emote" class="icon-btn" type="button" aria-label="Pošalji emociju" aria-expanded="false">
             <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
               <circle cx="12" cy="12" r="8.4" stroke="currentColor" stroke-width="2"/>
@@ -159,6 +165,21 @@
 
       <div id="emote-bar" class="emote-bar" role="group" aria-label="Emocije"></div>
 
+      <form id="chat-form" class="chat-bar" autocomplete="off" aria-label="Poruka">
+        <input
+          id="chat-input"
+          class="chat-input"
+          type="text"
+          name="poruka"
+          maxlength="128"
+          placeholder="Poruka…"
+          aria-label="Poruka"
+          enterkeyhint="send"
+        >
+        <span id="chat-count" class="chat-count" aria-hidden="true">0/128</span>
+        <button class="chat-send" type="submit">Pošalji</button>
+      </form>
+
       <div id="joystick" class="joystick" aria-hidden="true">
         <div class="joystick-ring"></div>
         <div id="joystick-knob" class="joystick-knob"></div>
@@ -172,7 +193,7 @@
       </button>
 
       <div class="game-hint">
-        <span class="desktop-hint">WASD ili strelice · Space trzaj (drži) · 1–6 emocije</span>
+        <span class="desktop-hint">WASD ili strelice · Space trzaj (drži) · 1–6 emocije · T poruka</span>
         <span class="touch-hint">povuci joystick</span>
       </div>
     </div>

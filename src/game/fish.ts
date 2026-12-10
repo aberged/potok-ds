@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { EMOTE, RULES, WORLD } from './config';
+import { EMOTE, MESSAGE, RULES, WORLD } from './config';
 import { clampEmote, EMOTE_GLYPHS } from './emotes';
 import { defaultLook, normalizeLook, paletteHue, type FishLook } from './looks';
 import { hashUnit } from './rng';
@@ -120,6 +120,166 @@ function emoteTexture(index: number): THREE.CanvasTexture {
   const texture = makeEmoteTexture(EMOTE_GLYPHS[index] ?? '❓');
   emoteTextures.set(index, texture);
   return texture;
+}
+
+// A message carries text, so its bubble is drawn per message instead of being
+// shared like an emote texture. Its density is kept apart from the name label's,
+// because a message has to be read and the name only recognised.
+const MESSAGE_BUBBLE = {
+  /**
+   * Texture pixels per world unit. The name label uses 100, but a message has
+   * to be read from the same camera: at 100 the text lands at about seven
+   * screen pixels, so the bubble is drawn at 40 and comes out around 19.
+   */
+  pixelsPerUnit: 40,
+  padding: 36,
+  fontSize: 40,
+  lineHeight: 50,
+  maxWidth: 720,
+  maxLines: 4,
+  radius: 30,
+  stroke: 5,
+} as const;
+
+/** Cuts text down to the bubble width, marking the cut with an ellipsis. */
+function trimToWidth(
+  context: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number,
+): string {
+  const characters = [...text];
+  while (characters.length > 0 && context.measureText(`${characters.join('')}…`).width > maxWidth) {
+    characters.pop();
+  }
+
+  return `${characters.join('').trimEnd()}…`;
+}
+
+/**
+ * Greedy word wrap, so a message keeps its spaces and never leaves the bubble.
+ * A word wider than a line is cut by characters (a long link still fits), and
+ * anything past `maxLines` is dropped with an ellipsis to keep the texture
+ * size bounded.
+ */
+function wrapMessage(
+  context: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number,
+  maxLines: number,
+): string[] {
+  const lines: string[] = [];
+  let line = '';
+
+  for (const word of text.split(' ')) {
+    const candidate = line ? `${line} ${word}` : word;
+    if (context.measureText(candidate).width <= maxWidth) {
+      line = candidate;
+      continue;
+    }
+
+    if (line) {
+      lines.push(line);
+      line = '';
+    }
+
+    let rest = word;
+    while (rest && context.measureText(rest).width > maxWidth) {
+      const characters = [...rest];
+      let cut = characters.length;
+      while (cut > 1 && context.measureText(characters.slice(0, cut).join('')).width > maxWidth) {
+        cut -= 1;
+      }
+      lines.push(characters.slice(0, cut).join(''));
+      rest = characters.slice(cut).join('');
+    }
+
+    line = rest;
+  }
+
+  if (line) {
+    lines.push(line);
+  }
+
+  if (lines.length <= maxLines) {
+    return lines;
+  }
+
+  const kept = lines.slice(0, maxLines);
+  kept[maxLines - 1] = trimToWidth(context, kept[maxLines - 1] ?? '', maxWidth);
+  return kept;
+}
+
+/** The speech bubble for one message, sized to its wrapped text. */
+function makeMessageTexture(text: string): {
+  texture: THREE.CanvasTexture;
+  width: number;
+  height: number;
+} {
+  const canvas = document.createElement('canvas');
+  const context = canvas.getContext('2d');
+
+  if (!context) {
+    canvas.width = 2;
+    canvas.height = 2;
+    return { texture: new THREE.CanvasTexture(canvas), width: 0.02, height: 0.02 };
+  }
+
+  const font = `600 ${MESSAGE_BUBBLE.fontSize}px ui-sans-serif, system-ui, sans-serif`;
+  context.font = font;
+  const lines = wrapMessage(context, text, MESSAGE_BUBBLE.maxWidth, MESSAGE_BUBBLE.maxLines);
+  const widest = Math.max(...lines.map((line) => context.measureText(line).width), 120);
+
+  canvas.width = Math.ceil(Math.min(MESSAGE_BUBBLE.maxWidth, widest) + MESSAGE_BUBBLE.padding * 2);
+  canvas.height = Math.ceil(
+    lines.length * MESSAGE_BUBBLE.lineHeight + MESSAGE_BUBBLE.padding * 2,
+  );
+
+  // Resizing the canvas resets its state, so everything is set again here.
+  context.font = font;
+  context.clearRect(0, 0, canvas.width, canvas.height);
+
+  const inset = MESSAGE_BUBBLE.stroke / 2 + 2;
+  const left = inset;
+  const top = inset;
+  const right = canvas.width - inset;
+  const bottom = canvas.height - inset;
+
+  context.beginPath();
+  if (typeof context.roundRect === 'function') {
+    context.roundRect(left, top, right - left, bottom - top, MESSAGE_BUBBLE.radius);
+  } else {
+    const radius = MESSAGE_BUBBLE.radius;
+    context.moveTo(left + radius, top);
+    context.arcTo(right, top, right, bottom, radius);
+    context.arcTo(right, bottom, left, bottom, radius);
+    context.arcTo(left, bottom, left, top, radius);
+    context.arcTo(left, top, right, top, radius);
+    context.closePath();
+  }
+  context.fillStyle = 'rgba(255, 252, 240, 0.95)';
+  context.fill();
+  context.lineWidth = MESSAGE_BUBBLE.stroke;
+  context.strokeStyle = 'rgba(12, 92, 88, 0.35)';
+  context.stroke();
+
+  context.fillStyle = '#083336';
+  context.textAlign = 'center';
+  context.textBaseline = 'middle';
+  const firstLineY = MESSAGE_BUBBLE.padding + MESSAGE_BUBBLE.lineHeight / 2;
+  lines.forEach((line, index) => {
+    context.fillText(line, canvas.width / 2, firstLineY + index * MESSAGE_BUBBLE.lineHeight);
+  });
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.minFilter = THREE.LinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+
+  return {
+    texture,
+    width: canvas.width / MESSAGE_BUBBLE.pixelsPerUnit,
+    height: canvas.height / MESSAGE_BUBBLE.pixelsPerUnit,
+  };
 }
 
 // The 3D accessories. One prototype per index is built on first use and cloned
@@ -278,6 +438,14 @@ export class PlayerFish {
   private readonly emoteMaterial: THREE.SpriteMaterial;
   /** Seconds the bubble stays up; `-Infinity` when it is gone. */
   private emoteUntil = Number.NEGATIVE_INFINITY;
+  private readonly message: THREE.Sprite;
+  private readonly messageMaterial: THREE.SpriteMaterial;
+  private messageTexture: THREE.CanvasTexture | null = null;
+  /** Seconds the message stays up; `-Infinity` when it is gone. */
+  private messageUntil = Number.NEGATIVE_INFINITY;
+  /** Where the message bubble floats: its bottom rests above the name. */
+  private messageBaseY = 4;
+  private messageScale = { x: 4.8, y: 1.4 };
   private readonly materials: THREE.Material[] = [];
   private readonly phase: number;
   private readonly local: boolean;
@@ -418,6 +586,22 @@ export class PlayerFish {
     this.emote.visible = false;
     this.group.add(this.emote);
 
+    // The message takes the same slot, above the name; a fish never wears both
+    // bubbles at once. Its map is built on the first message, so a fish that
+    // never talks pays nothing.
+    this.messageMaterial = new THREE.SpriteMaterial({
+      transparent: true,
+      depthTest: false,
+      depthWrite: false,
+      opacity: 0,
+    });
+    this.message = new THREE.Sprite(this.messageMaterial);
+    this.message.scale.set(this.messageScale.x, this.messageScale.y, 1);
+    this.message.position.y = this.messageBaseY;
+    this.message.renderOrder = 22;
+    this.message.visible = false;
+    this.group.add(this.message);
+
     this.wear(this.currentLook.accessory);
   }
 
@@ -498,6 +682,37 @@ export class PlayerFish {
     this.emoteMaterial.needsUpdate = true;
     this.emoteMaterial.opacity = 1;
     this.emote.visible = true;
+
+    // One bubble per fish: an emote takes the slot a message would use.
+    this.message.visible = false;
+    this.messageMaterial.opacity = 0;
+  }
+
+  /** Raises a speech bubble with the message, above the name. */
+  showMessage(text: string, nowSeconds: number): void {
+    const bubble = makeMessageTexture(text);
+    const previous = this.messageTexture;
+    this.messageTexture = bubble.texture;
+    this.messageMaterial.map = bubble.texture;
+    this.messageMaterial.needsUpdate = true;
+
+    // Messages are the only per-fish textures, so the old one has to go.
+    if (previous) {
+      previous.dispose();
+    }
+
+    this.messageScale = { x: bubble.width, y: bubble.height };
+    this.message.scale.set(bubble.width, bubble.height, 1);
+    // The bubble hangs above the name pill, whatever size the fish has grown to.
+    this.messageBaseY =
+      this.label.position.y + this.label.scale.y / 2 + bubble.height / 2 + 0.45;
+    this.message.position.y = this.messageBaseY;
+    this.messageUntil = nowSeconds + MESSAGE.showMs / 1000;
+    this.messageMaterial.opacity = 1;
+    this.message.visible = true;
+
+    this.emote.visible = false;
+    this.emoteMaterial.opacity = 0;
   }
 
   update(time: number, speed: number): void {
@@ -524,6 +739,23 @@ export class PlayerFish {
         this.emote.position.y = 3.35 + Math.sin(time * 3.4 + this.phase) * 0.07;
       }
     }
+
+    if (this.message.visible) {
+      const left = this.messageUntil - time;
+      if (left <= 0) {
+        this.message.visible = false;
+        this.messageMaterial.opacity = 0;
+      } else {
+        // It pops in quickly and fades out over the last half second.
+        const shown = MESSAGE.showMs / 1000 - left;
+        const appear = Math.min(1, shown / 0.16);
+        const fade = Math.min(1, left / 0.5);
+        const size = 0.86 + appear * 0.14;
+        this.message.scale.set(this.messageScale.x * size, this.messageScale.y * size, 1);
+        this.messageMaterial.opacity = fade;
+        this.message.position.y = this.messageBaseY + Math.sin(time * 3.4 + this.phase) * 0.07;
+      }
+    }
   }
 
   setVisible(visible: boolean): void {
@@ -536,6 +768,9 @@ export class PlayerFish {
     this.labelMaterial.dispose();
     // The emote textures are shared by every fish, so only the material goes.
     this.emoteMaterial.dispose();
+    // A message texture belongs to this fish alone.
+    this.messageMaterial.dispose();
+    this.messageTexture?.dispose();
 
     for (const material of this.materials) {
       material.dispose();

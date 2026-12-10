@@ -10,6 +10,7 @@ import {
 } from './combo';
 import { findPointer } from './compass';
 import { canEmote, clampEmote } from './emotes';
+import { canSendMessage, normalizeMessage } from './messages';
 import { findAt, type WorldFind } from './finds';
 import { PlayerFish } from './fish';
 import { defaultLook, normalizeLook, type FishLook } from './looks';
@@ -160,6 +161,7 @@ export class PotokGame {
   private lastHud = 0;
   private lastIdleFrame = 0;
   private lastEmoteAt = 0;
+  private lastMessageAt = 0;
   private hudDirty = true;
 
   constructor(options: GameOptions) {
@@ -198,6 +200,7 @@ export class PotokGame {
     this.lastSend = 0;
     this.lastHud = 0;
     this.lastEmoteAt = 0;
+    this.lastMessageAt = 0;
     this.hudDirty = true;
 
     // The find schedule is wall-clock, so a new run re-reads it from scratch.
@@ -359,6 +362,14 @@ export class PotokGame {
       return;
     }
 
+    if (message.t === 'm') {
+      // Same as an emote: a fish this client has not seen yet has nowhere to
+      // put the bubble, so the message is dropped rather than queued.
+      const player = this.remote.get(sender.profile_id);
+      player?.fish.showMessage(message.m, now / 1000);
+      return;
+    }
+
     if (message.t === 'd') {
       const player = this.remote.get(sender.profile_id);
       if (player) {
@@ -435,6 +446,32 @@ export class PotokGame {
     this.local.fish.showEmote(glyph, now / 1000);
     this.options.send({ t: 'e', r: this.runId, i: glyph });
     this.options.onSound?.('emote');
+  }
+
+  /**
+   * Puts a message above the fish and sends it to the room. `false` means it
+   * did not leave: blank text, no run, or the sender is still inside the
+   * cooldown, which the caller keeps the typed text for.
+   */
+  sendMessage(text: string): boolean {
+    if (!this.running || !this.local || !this.runId) {
+      return false;
+    }
+
+    const message = normalizeMessage(text);
+    if (!message) {
+      return false;
+    }
+
+    const now = performance.now();
+    if (!canSendMessage(this.lastMessageAt, now)) {
+      return false;
+    }
+
+    this.lastMessageAt = now;
+    this.local.fish.showMessage(message, now / 1000);
+    this.options.send({ t: 'm', r: this.runId, m: message });
+    return true;
   }
 
   private readonly frame = (now: number): void => {

@@ -81,6 +81,15 @@ export const EMOTE = {
   showMs: 2_400,
 } as const;
 
+export const MESSAGE = {
+  /** Characters a message may hold; the input, the counter and the bubble agree. */
+  maxLength: 128,
+  /** How long the speech bubble stays above the fish. */
+  showMs: 5_000,
+  /** One message per this window, so a held Enter cannot flood the room. */
+  cooldownMs: 1_500,
+} as const;
+
 export const LOOK = {
   /** Fish hues, in degrees. The water is teal, so that band is left out. */
   palette: [4, 26, 48, 90, 130, 205, 232, 262, 300, 336],

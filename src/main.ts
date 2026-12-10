@@ -3,7 +3,7 @@ import type {
   PotokProfile,
   PotokSdk,
 } from './potok';
-import { DASH, FINDS, HALL, LOOK, NET, RULES } from './game/config';
+import { DASH, FINDS, HALL, LOOK, MESSAGE, NET, RULES } from './game/config';
 import { ArenaAudio, AUDIO_MUTED_KEY } from './game/audio';
 import { ACCESSORIES, accessoryName } from './game/accessories';
 import { PotokGame, type FindHint, type HudState } from './game/game';
@@ -35,6 +35,7 @@ import {
 } from './game/hof';
 import type { LiveMsg } from './game/protocol';
 import { EMOTE_GLYPHS, EMOTE_LABELS } from './game/emotes';
+import { isTypingTarget } from './game/input';
 import { hashString } from './game/rng';
 
 if (import.meta.env.DEV) {
@@ -84,6 +85,10 @@ const boardButton = byId<HTMLButtonElement>('btn-board');
 const soundButton = byId<HTMLButtonElement>('btn-sound');
 const emoteButton = byId<HTMLButtonElement>('btn-emote');
 const emoteBar = byId<HTMLDivElement>('emote-bar');
+const chatButton = byId<HTMLButtonElement>('btn-chat');
+const chatForm = byId<HTMLFormElement>('chat-form');
+const chatInput = byId<HTMLInputElement>('chat-input');
+const chatCount = byId<HTMLSpanElement>('chat-count');
 const fullscreenButton = byId<HTMLButtonElement>('btn-fullscreen');
 const leaveButton = byId<HTMLButtonElement>('btn-leave');
 const toastElement = byId<HTMLDivElement>('toast');
@@ -155,8 +160,55 @@ function showToast(message: string): void {
 }
 
 function setEmoteBar(open: boolean): void {
+  if (open) {
+    // One palette at a time: the two bars sit in the same place.
+    setChatBar(false);
+  }
+
   emoteBar.classList.toggle('is-open', open);
   emoteButton.setAttribute('aria-expanded', open ? 'true' : 'false');
+}
+
+function setChatBar(open: boolean): void {
+  if (open) {
+    setEmoteBar(false);
+  }
+
+  chatForm.classList.toggle('is-open', open);
+  chatButton.setAttribute('aria-expanded', open ? 'true' : 'false');
+
+  if (open) {
+    // Typing must not swim: keys held by the arena are let go before the field
+    // takes the keyboard.
+    game?.clearInput();
+    chatInput.focus();
+    chatInput.select();
+    return;
+  }
+
+  if (document.activeElement === chatInput) {
+    chatInput.blur();
+  }
+}
+
+function syncChatCount(): void {
+  chatCount.textContent = `${chatInput.value.length}/${MESSAGE.maxLength}`;
+}
+
+function sendChatMessage(): void {
+  if (!game || !chatInput.value.trim()) {
+    return;
+  }
+
+  // A message inside the cooldown keeps the typed text, so nothing is lost.
+  if (!game.sendMessage(chatInput.value)) {
+    showToast('Sačekaj trenutak pre sledeće poruke.');
+    return;
+  }
+
+  chatInput.value = '';
+  syncChatCount();
+  setChatBar(false);
 }
 
 function syncSoundButton(): void {
@@ -591,6 +643,9 @@ function updateFind(find: FindHint | null): void {
 
 function setLiveUi(active: boolean): void {
   setEmoteBar(false);
+  setChatBar(false);
+  chatInput.value = '';
+  syncChatCount();
 
   if (active) {
     startScreen.classList.add('is-hidden');
@@ -899,6 +954,7 @@ function handleVisibility(): void {
 function wireUi(): void {
   setTouchMode();
   buildEmoteBar();
+  syncChatCount();
 
   joinButton.addEventListener('click', () => {
     if (guestMode) {
@@ -919,6 +975,29 @@ function wireUi(): void {
 
   emoteButton.addEventListener('click', () => {
     setEmoteBar(!emoteBar.classList.contains('is-open'));
+  });
+
+  chatButton.addEventListener('click', () => {
+    setChatBar(!chatForm.classList.contains('is-open'));
+  });
+
+  chatForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    sendChatMessage();
+  });
+
+  chatInput.addEventListener('input', syncChatCount);
+
+  chatInput.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') {
+      return;
+    }
+
+    // Escape closes the field, not whatever the window handler would do with it.
+    event.stopPropagation();
+    chatInput.value = '';
+    syncChatCount();
+    setChatBar(false);
   });
 
   soundButton.addEventListener('click', () => {
@@ -949,9 +1028,21 @@ function wireUi(): void {
     game?.setDashHeld(false);
   });
 
-  // Digits pick an emote without opening the palette, for players on a keyboard.
+  // Digits pick an emote without opening the palette, for players on a keyboard;
+  // `T` opens the message field.
   window.addEventListener('keydown', (event) => {
     if (!liveJoined || event.ctrlKey || event.metaKey || event.altKey || event.repeat) {
+      return;
+    }
+
+    // Letters typed into the message field are not shortcuts.
+    if (isTypingTarget(event.target)) {
+      return;
+    }
+
+    if (event.code === 'KeyT') {
+      event.preventDefault();
+      setChatBar(true);
       return;
     }
 

@@ -1,6 +1,21 @@
 const INV_SQRT2 = Math.SQRT1_2;
 
+const TEXT_ENTRY = new Set(['INPUT', 'TEXTAREA', 'SELECT']);
+
 export type Axes = { x: number; y: number };
+
+/**
+ * A field that takes typed characters. The arena listens on `window`, so
+ * without this the message box would swim the fish and swallow the letters it
+ * is meant to receive.
+ */
+export function isTypingTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) {
+    return false;
+  }
+
+  return TEXT_ENTRY.has(target.tagName) || target.isContentEditable;
+}
 
 /** Space and either Shift fire the dash; the arena has one action. */
 function isActionKey(code: string): boolean {
@@ -125,6 +140,12 @@ export class InputController {
   }
 
   private readonly handleKeyDown = (event: KeyboardEvent): void => {
+    // A key that belongs to a text field is not a swim or a dash. `keyup` is
+    // left alone so a key held before the field took focus still releases.
+    if (isTypingTarget(event.target)) {
+      return;
+    }
+
     if (event.ctrlKey || event.metaKey || event.altKey) {
       return;
     }

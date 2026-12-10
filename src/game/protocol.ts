@@ -1,4 +1,5 @@
 import { ACCESSORY, EMOTE, LOOK, WORLD } from './config';
+import { normalizeMessage } from './messages';
 
 export type LiveStateMessage = {
   t: 's';
@@ -39,12 +40,20 @@ export type LiveFindMessage = {
   s: string;
 };
 
+export type LiveSayMessage = {
+  t: 'm';
+  r: string;
+  /** The text, already cleaned and capped to `MESSAGE.maxLength`. */
+  m: string;
+};
+
 export type LiveMsg =
   | LiveStateMessage
   | LiveTakeMessage
   | LiveEmoteMessage
   | LiveDashMessage
-  | LiveFindMessage;
+  | LiveFindMessage
+  | LiveSayMessage;
 
 export type RemoteSnapshot = {
   at: number;
@@ -147,6 +156,24 @@ export function parseLiveMessage(value: unknown): LiveMsg | null {
       t: 'd',
       r: runId,
       h: normalizeHeading(value.h),
+    };
+  }
+
+  if (value.t === 'm') {
+    if (typeof value.m !== 'string') {
+      return null;
+    }
+
+    // A message of pure whitespace has nothing to put in a bubble.
+    const text = normalizeMessage(value.m);
+    if (!text) {
+      return null;
+    }
+
+    return {
+      t: 'm',
+      r: runId,
+      m: text,
     };
   }
 

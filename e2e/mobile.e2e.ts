@@ -37,4 +37,23 @@ test.describe('phone layout', () => {
     expect(dashes).toBeGreaterThanOrEqual(3);
     expect(errors).toEqual([]);
   });
+
+  test('opens the message field above the joystick', async ({ page }) => {
+    await joinArena(page);
+
+    await page.locator('#btn-chat').tap();
+
+    const form = page.locator('#chat-form');
+    await expect(form).toBeVisible();
+    await expect(page.locator('#chat-input')).toBeFocused();
+
+    // The field sits where the emote palette does, clear of the thumb controls.
+    const bar = await form.boundingBox();
+    const joystick = await page.locator('#joystick').boundingBox();
+    if (!bar || !joystick) {
+      throw new Error('the chat bar or the joystick has no box');
+    }
+
+    expect(bar.y + bar.height).toBeLessThanOrEqual(joystick.y);
+  });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ACCESSORY, EMOTE, LOOK, WORLD } from './config';
+import { ACCESSORY, EMOTE, LOOK, MESSAGE, WORLD } from './config';
 import {
   lerpAngle,
   normalizeHeading,
@@ -86,6 +86,26 @@ describe('parseLiveMessage', () => {
     expect(parseLiveMessage({ t: 'a', r: 'run-1' })).toBeNull();
     expect(parseLiveMessage({ t: 'a', r: 'run-1', s: '' })).toBeNull();
     expect(parseLiveMessage({ t: 'a', r: 'run-1', s: 4 })).toBeNull();
+  });
+
+  it('accepts a message and cleans its text', () => {
+    expect(parseLiveMessage({ t: 'm', r: 'run-1', m: '  hej   tamo  ' })).toEqual({
+      t: 'm',
+      r: 'run-1',
+      m: 'hej tamo',
+    });
+
+    const long = parseLiveMessage({ t: 'm', r: 'run-1', m: 'x'.repeat(300) });
+    expect(long?.t).toBe('m');
+    if (long?.t === 'm') {
+      expect(long.m).toHaveLength(MESSAGE.maxLength);
+    }
+  });
+
+  it('rejects a message that carries no text', () => {
+    expect(parseLiveMessage({ t: 'm', r: 'run-1' })).toBeNull();
+    expect(parseLiveMessage({ t: 'm', r: 'run-1', m: 7 })).toBeNull();
+    expect(parseLiveMessage({ t: 'm', r: 'run-1', m: '   ' })).toBeNull();
   });
 
   it('rejects malformed or untrusted values', () => {
