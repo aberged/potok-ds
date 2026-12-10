@@ -4,7 +4,17 @@ import { clampEmote, EMOTE_GLYPHS } from './emotes';
 import { defaultLook, normalizeLook, paletteHue, type FishLook } from './looks';
 import { hashUnit } from './rng';
 
-const bodyGeometry = new THREE.SphereGeometry(0.8, 10, 7);
+/**
+ * The body is a sphere turned into an ellipsoid and nudged forward, so anything
+ * worn has to sit outside that shape to be seen at all.
+ */
+export const FISH_BODY = {
+  radius: 0.8,
+  scale: { x: 0.82, y: 0.56, z: 1.12 },
+  centerZ: 0.1,
+} as const;
+
+const bodyGeometry = new THREE.SphereGeometry(FISH_BODY.radius, 10, 7);
 const tailGeometry = new THREE.ConeGeometry(0.55, 1.1, 4);
 const finGeometry = new THREE.ConeGeometry(0.28, 0.75, 3);
 const sideFinGeometry = new THREE.ConeGeometry(0.18, 0.6, 3);
@@ -197,14 +207,21 @@ function buildAccessory(index: number): THREE.Group | null {
       break;
     }
     case 5: {
-      // Zvonca
-      const brass = new THREE.MeshStandardMaterial({ color: 0xe0b04a, roughness: 0.3, metalness: 0.5 });
-      const collar = new THREE.Mesh(new THREE.TorusGeometry(0.66, 0.04, 6, 20), brass);
-      collar.rotation.x = Math.PI / 2;
-      collar.position.set(0, 0.05, 0.1);
-      const bell = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 6), brass);
-      bell.position.set(0, -0.06, 0.58);
-      group.add(collar, bell);
+      // Zvonca: a brass collar around the neck with a bell hanging under the
+      // chin. The body is an ellipsoid (0.66 x 0.45 x 0.90 around z = 0.1), so
+      // the collar is an ellipse just outside it, and the bell reaches past the
+      // chin: the fixed isometric camera looks from above, and anything under
+      // the belly is hidden even when it hangs outside the body.
+      const brass = new THREE.MeshStandardMaterial({ color: 0xe0b04a, roughness: 0.3, metalness: 0.55 });
+      const collar = new THREE.Mesh(new THREE.TorusGeometry(0.64, 0.055, 8, 24), brass);
+      collar.scale.set(1, 0.7, 1);
+      collar.position.set(0, 0.03, 0.5);
+      const bell = new THREE.Mesh(new THREE.ConeGeometry(0.19, 0.28, 10), brass);
+      bell.rotation.x = Math.PI;
+      bell.position.set(0, -0.3, 0.92);
+      const clapper = new THREE.Mesh(new THREE.SphereGeometry(0.075, 10, 8), brass);
+      clapper.position.set(0, -0.5, 0.92);
+      group.add(collar, bell, clapper);
       break;
     }
     default:
@@ -281,8 +298,8 @@ export class PlayerFish {
     this.materials.push(this.bodyMaterial, this.finMaterial, eyeMaterial, pupilMaterial);
 
     const body = new THREE.Mesh(bodyGeometry, this.bodyMaterial);
-    body.scale.set(0.82, 0.56, 1.12);
-    body.position.z = 0.1;
+    body.scale.set(FISH_BODY.scale.x, FISH_BODY.scale.y, FISH_BODY.scale.z);
+    body.position.z = FISH_BODY.centerZ;
     this.visual.add(body);
 
     this.tail = new THREE.Group();
