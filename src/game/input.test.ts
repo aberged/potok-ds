@@ -57,4 +57,32 @@ describe('action queue', () => {
 
     expect(input.takeAction()).toBe(false);
   });
+
+  it('keeps the hold apart from the queued press', () => {
+    const input = controller();
+    input.holdAction();
+
+    expect(input.isActionHeld()).toBe(true);
+    expect(input.takeAction()).toBe(false);
+
+    input.releaseAction();
+    expect(input.isActionHeld()).toBe(false);
+  });
+
+  it('keeps firing after the queued press is taken', () => {
+    const input = controller();
+    input.holdAction();
+    input.queueAction();
+
+    expect(input.takeAction()).toBe(true);
+    expect(input.isActionHeld()).toBe(true);
+  });
+
+  it('drops the hold when the input is cleared', () => {
+    const input = controller();
+    input.holdAction();
+    input.clear();
+
+    expect(input.isActionHeld()).toBe(false);
+  });
 });

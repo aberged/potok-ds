@@ -32,6 +32,7 @@ export class InputController {
   private joystickY = 0;
   private pointerId: number | null = null;
   private actionQueued = false;
+  private actionHeld = false;
   private attached = false;
 
   constructor(joystickBase: HTMLElement, joystickKnob: HTMLElement) {
@@ -92,6 +93,7 @@ export class InputController {
     this.keys.clear();
     this.releaseJoystick();
     this.actionQueued = false;
+    this.actionHeld = false;
   }
 
   /** Queues one dash; a second press before `takeAction` adds nothing. */
@@ -99,7 +101,7 @@ export class InputController {
     this.actionQueued = true;
   }
 
-  /** True once per queued action, so a held key cannot dash every frame. */
+  /** True once per queued press; holding is a separate flag, not a press. */
   takeAction(): boolean {
     if (!this.actionQueued) {
       return false;
@@ -109,6 +111,19 @@ export class InputController {
     return true;
   }
 
+  /** A held action keeps firing through the cooldown's gate, not the queue. */
+  holdAction(): void {
+    this.actionHeld = true;
+  }
+
+  releaseAction(): void {
+    this.actionHeld = false;
+  }
+
+  isActionHeld(): boolean {
+    return this.actionHeld;
+  }
+
   private readonly handleKeyDown = (event: KeyboardEvent): void => {
     if (event.ctrlKey || event.metaKey || event.altKey) {
       return;
@@ -116,6 +131,9 @@ export class InputController {
 
     if (isActionKey(event.code)) {
       event.preventDefault();
+      // The first press fires at once; staying down repeats it as soon as the
+      // cooldown allows, so the player does not have to tap again.
+      this.holdAction();
       if (!event.repeat) {
         this.queueAction();
       }
@@ -132,6 +150,11 @@ export class InputController {
   };
 
   private readonly handleKeyUp = (event: KeyboardEvent): void => {
+    if (isActionKey(event.code)) {
+      this.releaseAction();
+      return;
+    }
+
     const key = this.mapKey(event.code);
     if (key) {
       this.keys.delete(key);

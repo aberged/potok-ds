@@ -926,10 +926,27 @@ function wireUi(): void {
     setAudioMuted(!audio.isMuted);
   });
 
-  // A dash should answer the finger immediately, so it fires on the press.
+  // A dash should answer the finger immediately, so it fires on the press; a
+  // finger that stays down keeps it firing whenever the cooldown ends.
   actionButton.addEventListener('pointerdown', (event) => {
     event.preventDefault();
+    actionButton.setPointerCapture(event.pointerId);
     game?.dash();
+    game?.setDashHeld(true);
+  });
+
+  actionButton.addEventListener('pointerup', () => {
+    game?.setDashHeld(false);
+  });
+
+  actionButton.addEventListener('pointercancel', () => {
+    game?.setDashHeld(false);
+  });
+
+  // Capture can be lost without a `pointerup`, and a stuck hold would dash
+  // forever, so the release follows that too.
+  actionButton.addEventListener('lostpointercapture', () => {
+    game?.setDashHeld(false);
   });
 
   // Digits pick an emote without opening the palette, for players on a keyboard.

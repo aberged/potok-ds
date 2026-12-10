@@ -41,3 +41,34 @@ export function collectErrors(page: Page): string[] {
 
   return errors;
 }
+
+/**
+ * Counts the dashes the local fish makes in `ms` by watching the ring on the
+ * dash button: every dash starts the cooldown over, which empties the ring.
+ * The HUD leaves no other trace of a dash, so this is what a test can see.
+ */
+export async function countDashes(page: Page, ms: number): Promise<number> {
+  return page.evaluate(async (duration) => {
+    const button = document.getElementById('btn-action');
+    if (!button) {
+      return -1;
+    }
+
+    const read = (): number => Number.parseFloat(button.style.getPropertyValue('--dash')) || 0;
+    let dashes = 0;
+    let previous = read();
+    const until = performance.now() + duration;
+
+    while (performance.now() < until) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      const value = read();
+      if (previous - value > 25) {
+        dashes += 1;
+      }
+      previous = value;
+    }
+
+    return dashes;
+  }, ms);
+}
+

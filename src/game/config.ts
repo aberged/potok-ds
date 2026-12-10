@@ -29,7 +29,11 @@ export const DASH = {
   /** Speed of a dash on its own; the stream is added on top. */
   speed: 17,
   durationMs: 170,
-  cooldownMs: 2_400,
+  /**
+   * One cooldown for both a press and a held key, so the dash is a rhythm:
+   * about fifty boosts a minute, and holding Space keeps that beat going.
+   */
+  cooldownMs: 1_200,
 } as const;
 
 export const RULES = {

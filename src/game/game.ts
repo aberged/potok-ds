@@ -410,6 +410,15 @@ export class PotokGame {
     this.input.queueAction();
   }
 
+  /** A finger or key that stays down keeps the dash firing on its cooldown. */
+  setDashHeld(held: boolean): void {
+    if (held) {
+      this.input.holdAction();
+    } else {
+      this.input.releaseAction();
+    }
+  }
+
   /** One emote per cooldown, so a held key cannot flood the room. */
   sendEmote(index: number): void {
     if (!this.running || !this.local || !this.runId) {
@@ -465,7 +474,9 @@ export class PotokGame {
     const desiredVz = direction.z * PLAYER.maxSpeed;
     const local = this.local;
 
-    if (this.input.takeAction()) {
+    // A held key or button asks again every frame, and the cooldown inside
+    // `tryDash` decides when that turns into a dash.
+    if (this.input.takeAction() || this.input.isActionHeld()) {
       this.tryDash(direction, now);
     }
 

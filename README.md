@@ -23,7 +23,7 @@ npm run check:e2e  # tsc za e2e fajlove
 npm run build      # tsc + Vite → dist/potok-build.html
 ```
 
-Playwright lokalno vozi instalirani Chrome (`channel`), pa ne skida svoj browser; na CI-ju bi trebalo `npx playwright install chromium`. E2E proverava DOM posledice igre (ulazak, canvas postoji, HUD, izbor boje i čuvanje, dve kartice u istoj sobi, mobilni raspored), dok vremenski zavisne stvari (nalazi, interpolacija) ostaju u Vitest-u.
+Playwright lokalno vozi instalirani Chrome (`channel`), pa ne skida svoj browser; na CI-ju bi trebalo `npx playwright install chromium`. E2E proverava DOM posledice igre (ulazak, canvas postoji, HUD, izbor boje i čuvanje, dve kartice u istoj sobi, ponavljanje trzaja dok je Space ili dugme držano, mobilni raspored), dok vremenski zavisne stvari (nalazi, interpolacija) ostaju u Vitest-u.
 
 Za dve osobe u dev-u otvori dve kartice:
 
@@ -48,7 +48,7 @@ Build je jedan samostalan HTML fajl. Three.js, CSS i aplikacioni kod su ugnježd
 ## Kontrole
 
 - Desktop: `WASD` ili strelice.
-- `Space` ili `Shift` je trzaj (dash); na telefonu dugme sa munjom.
+- `Space` ili `Shift` je trzaj (dash); držanje ponavlja trzaj čim cooldown istekne. Na telefonu je to dugme sa munjom, koje radi isto dok je prst dole.
 - Emocije: `1`–`6` ili dugme sa licem u gornjoj traci.
 - Telefon/tablet: povuci virtuelni joystick.
 - `Izađi` upisuje rezultat i vraća na start ekran.
@@ -64,7 +64,7 @@ Build je jedan samostalan HTML fajl. Three.js, CSS i aplikacioni kod su ugnježd
 - Tok teče nizvodno i najjači je u sredini kanala. Tri vira vrte ribu u krug, dva brzaka je nose nizvodno, a lokvani uz obalu usporavaju.
 - Kamenje je čvrsto; ribice se međusobno ne sudaraju.
 - Obala i kamenje zaustavljaju ribu, ali se uz njih klizi — brzina se gubi samo na osi u koju riba vesla, pa je struja ne može prikovati uz obalu.
-- Trzaj traje 170 ms, ima cooldown 2,4 s i sabira se sa strujom, pa nizvodno nosi dalje nego uzvodno.
+- Trzaj traje 170 ms, ima cooldown 1,2 s i sabira se sa strujom, pa nizvodno nosi dalje nego uzvodno. Držanje `Space`-a ili dugmeta ponavlja trzaj na svakih 1,2 s.
 - Jedna emocija po cooldownu od 1,2 s; mehurić stoji iznad ribe 2,4 s.
 - S vremena na vreme se u potoku pojavi aksesoar i stoji 30 s. Ko ga uzme, dobija ga u svoju garderobu i odmah ga nosi; nalazi su samo kozmetika i ne donose poene. Raspored nalaza je isti za sve u grupi.
 - Skor traje dok si u areni. Izlazak upisuje najbolji rezultat te sesije u hall of fame.
@@ -89,7 +89,7 @@ Build je jedan samostalan HTML fajl. Three.js, CSS i aplikacioni kod su ugnježd
 | `index.html` | HTML školjka, start ekran, HUD, paleta emocija i joystick |
 | `src/main.ts` | Potok bootstrap, join/leave, UI, zvuk i hall of fame tok |
 | `src/game/` | Scena, ribice, svet, kapi, struja, combo, emocije, zvuk, izgled, aksesoari i nalazi, pokazivač do nalaza, input, protokol, rang lista i hall of fame logika |
-| `e2e/` | Playwright testovi: smoke, izgled, soba i mobilni raspored |
+| `e2e/` | Playwright testovi: smoke, izgled, soba, trzaj na držanje i mobilni raspored |
 | `playwright.config.ts` | E2E konfiguracija (dev server na :4173, sistemski Chrome lokalno) |
 | `src/potok.ts` | Tipovi Potok API-ja (iz šablona, ne menjati) |
 | `src/potok-dev.ts` | Dev mock Potok API-ja |
