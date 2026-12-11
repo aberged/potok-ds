@@ -318,7 +318,11 @@ function buildAccessory(index: number): THREE.Group | null {
       break;
     }
     case 2: {
-      // Kruna
+      // Kruna: a gold band around the top of the head with five spikes on its
+      // rim. The body top on the centre line sits at y = 0.447, so the band
+      // (0.35 x 0.38 across, 0.19 tall) hangs from y = 0.42 and its spikes reach
+      // y = 0.88. The band is 0.76 across, over half the body width, and the
+      // spikes stand on a ring at 0.74 of the band radius, as before.
       const gold = new THREE.MeshStandardMaterial({
         color: 0xffcf5a,
         emissive: 0x8a5b00,
@@ -326,28 +330,34 @@ function buildAccessory(index: number): THREE.Group | null {
         roughness: 0.35,
         metalness: 0.4,
       });
-      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.27, 0.28, 0.14, 12, 1, true), gold);
-      band.position.set(0, 0.5, 0.05);
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.38, 0.19, 14, 1, true), gold);
+      band.position.set(0, 0.515, 0.05);
       group.add(band);
 
       for (let spike = 0; spike < 5; spike += 1) {
         const angle = (spike / 5) * Math.PI * 2;
-        const cone = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.2, 4), gold);
-        cone.position.set(Math.cos(angle) * 0.2, 0.66, 0.05 + Math.sin(angle) * 0.2);
+        const cone = new THREE.Mesh(new THREE.ConeGeometry(0.095, 0.27, 4), gold);
+        cone.position.set(Math.cos(angle) * 0.27, 0.745, 0.05 + Math.sin(angle) * 0.27);
         group.add(cone);
       }
       break;
     }
     case 3: {
-      // Mašna
+      // Mašna: a knot and two loops resting on the crown. At z = 0.42 the top of
+      // the body sits at y = 0.419 on the centre line and falls to y = 0.369
+      // under a loop and y = 0.201 at its outer corner, so the bow is anchored
+      // at y = 0.54: the knot sinks a little into the head and the loops sit on
+      // the crown. Each loop is 0.40 x 0.30 and the two together span 1.07,
+      // over three quarters of the body width, so the bow reads from the fixed
+      // camera.
       const silk = new THREE.MeshStandardMaterial({ color: 0xe86f9c, roughness: 0.55 });
-      const knot = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 6), silk);
-      knot.position.set(0, 0.46, 0.42);
+      const knot = new THREE.Mesh(new THREE.SphereGeometry(0.15, 10, 8), silk);
+      knot.position.set(0, 0.54, 0.42);
       group.add(knot);
 
       for (const side of [-1, 1]) {
-        const bow = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.15, 0.06), silk);
-        bow.position.set(side * 0.15, 0.46, 0.42);
+        const bow = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.3, 0.11), silk);
+        bow.position.set(side * 0.29, 0.54, 0.42);
         bow.rotation.z = side * 0.5;
         group.add(bow);
       }
@@ -386,21 +396,26 @@ function buildAccessory(index: number): THREE.Group | null {
       break;
     }
     case 5: {
-      // Zvonca: a brass collar around the neck with a bell hanging under the
-      // chin. The body is an ellipsoid (0.66 x 0.45 x 0.90 around z = 0.1), so
-      // the collar is an ellipse just outside it, and the bell reaches past the
-      // chin: the fixed isometric camera looks from above, and anything under
-      // the belly is hidden even when it hangs outside the body.
+      // Zvonce: a single brass bell hanging just above the crown, like the hats,
+      // with no collar. The body top on the centre line at z = 0.14 sits at
+      // y = 0.448, so the mouth rings at y = 0.52 and leaves a visible gap over
+      // the head instead of sinking into it. The profile is a lathe: wide at the
+      // mouth and curving in to a narrow top, with the knob a bell hangs by at
+      // y = 0.92; 0.68 across, it sits between the crown and the cylinder hat.
       const brass = new THREE.MeshStandardMaterial({ color: 0xe0b04a, roughness: 0.3, metalness: 0.55 });
-      const collar = new THREE.Mesh(new THREE.TorusGeometry(0.64, 0.055, 8, 24), brass);
-      collar.scale.set(1, 0.7, 1);
-      collar.position.set(0, 0.03, 0.5);
-      const bell = new THREE.Mesh(new THREE.ConeGeometry(0.19, 0.28, 10), brass);
-      bell.rotation.x = Math.PI;
-      bell.position.set(0, -0.3, 0.92);
-      const clapper = new THREE.Mesh(new THREE.SphereGeometry(0.075, 10, 8), brass);
-      clapper.position.set(0, -0.5, 0.92);
-      group.add(collar, bell, clapper);
+      const profile = [
+        new THREE.Vector2(0.34, 0),
+        new THREE.Vector2(0.31, 0.08),
+        new THREE.Vector2(0.24, 0.2),
+        new THREE.Vector2(0.14, 0.3),
+        new THREE.Vector2(0.06, 0.36),
+        new THREE.Vector2(0, 0.38),
+      ];
+      const bell = new THREE.Mesh(new THREE.LatheGeometry(profile, 14), brass);
+      bell.position.set(0, 0.6, 0.14);
+      const knob = new THREE.Mesh(new THREE.SphereGeometry(0.07, 10, 8), brass);
+      knob.position.set(0, 1, 0.14);
+      group.add(bell, knob);
       break;
     }
     default:
