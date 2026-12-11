@@ -50,6 +50,7 @@ Build je jedan samostalan HTML fajl. Three.js, CSS i aplikacioni kod su ugnježd
 - Desktop: `WASD` ili strelice.
 - `Space` ili `Shift` je trzaj (dash); držanje ponavlja trzaj čim cooldown istekne. Na telefonu je to dugme sa munjom, koje radi isto dok je prst dole.
 - `F` ili dugme ispod munje vraća jedan aksesoar iz garderobe u potok (15 poena). Badge na dugmetu pokazuje koliko komada te vrste još imaš, a prsten cooldown od 1 s.
+- Aksesoar se menja i u toku igre: dugme sa vešalicom u gornjoj traci ili `C` otvara paletu čipova, izbor važi odmah, a `Esc` je zatvara bez izlaska iz arene.
 - Emocije: `1`–`6` ili dugme sa licem u gornjoj traci.
 - Poruka: dugme sa oblačićem u gornjoj traci ili `T`; `Enter` šalje, `Esc` odustaje. Do 128 karaktera, balon stoji iznad ribice 5 s.
 - Telefon/tablet: povuci virtuelni joystick.
@@ -71,6 +72,7 @@ Build je jedan samostalan HTML fajl. Three.js, CSS i aplikacioni kod su ugnježd
 - Jedna poruka po cooldownu od 1,5 s; tekst do 128 karaktera stoji u balonu iznad ribe 5 s i nigde se ne čuva.
 - S vremena na vreme se u potoku pojavi aksesoar i stoji 60 s. Ko ga uzme, dobija ga u svoju garderobu i odmah ga nosi; sam nalaz ne donosi poene. Raspored nalaza je isti za sve u grupi.
 - Garderoba broji komade po vrsti: drugi cilindar je drugi komad, a ne ista stvar. Na start ekranu čip nosi `×N` kad imaš više od jednog, a `N kom · M/6 vrsta` sabira komade i vrste.
+- Vrsta koju još nemaš je u paleti zaključana, i na startu i u areni; menjanje aksesoara je besplatno i trenutno, a izbor se pamti za profil.
 - Vraćanje aksesoara u potok (`F`) daje 15 poena, ravno i bez comba, i troši jedan komad nosive vrste. Dok komada ima još, ribica nosi istu vrstu; kad potrošiš poslednji, vrsta izlazi iz garderobe i ribica ostaje bez aksesoara, dok vraćeni komad čeka u potoku kao nalaz za sve (60 s). Onaj ko ga je vratio ne može da ga uzme, a ostali mogu.
 - Skor traje dok si u areni. Izlazak upisuje najbolji rezultat te sesije u hall of fame.
 - Hall of fame čuva najbolji rezultat po igraču, prikazuje top 5 na startu i deduplikuje više sesija istog profila.

@@ -83,6 +83,8 @@ const lookBlock = byId<HTMLDivElement>('look-block');
 const lookColors = byId<HTMLDivElement>('look-colors');
 const lookAccessories = byId<HTMLDivElement>('look-accessories');
 const lookCount = byId<HTMLSpanElement>('look-count');
+const lookButton = byId<HTMLButtonElement>('btn-look');
+const lookBar = byId<HTMLDivElement>('look-bar');
 const leaderList = byId<HTMLOListElement>('leader-list');
 const leaderboard = byId<HTMLElement>('leaderboard');
 const boardButton = byId<HTMLButtonElement>('btn-board');
@@ -167,8 +169,9 @@ function showToast(message: string): void {
 
 function setEmoteBar(open: boolean): void {
   if (open) {
-    // One palette at a time: the two bars sit in the same place.
+    // One palette at a time: the bars sit in the same place.
     setChatBar(false);
+    setLookBar(false);
   }
 
   emoteBar.classList.toggle('is-open', open);
@@ -178,6 +181,7 @@ function setEmoteBar(open: boolean): void {
 function setChatBar(open: boolean): void {
   if (open) {
     setEmoteBar(false);
+    setLookBar(false);
   }
 
   chatForm.classList.toggle('is-open', open);
@@ -195,6 +199,20 @@ function setChatBar(open: boolean): void {
   if (document.activeElement === chatInput) {
     chatInput.blur();
   }
+}
+
+// The wardrobe of the arena: the same chips as the start screen, so an
+// accessory can be changed without leaving the stream.
+function setLookBar(open: boolean): void {
+  if (open) {
+    setEmoteBar(false);
+    setChatBar(false);
+    const current = currentWardrobe();
+    renderAccessoryChips(lookBar, current, accessoryCopies(current));
+  }
+
+  lookBar.classList.toggle('is-open', open);
+  lookButton.setAttribute('aria-expanded', open ? 'true' : 'false');
 }
 
 function syncChatCount(): void {
@@ -333,7 +351,18 @@ function renderLook(): void {
     lookColors.appendChild(button);
   });
 
-  lookAccessories.replaceChildren();
+  renderAccessoryChips(lookAccessories, current, counts);
+  renderAccessoryChips(lookBar, current, counts);
+
+  lookCount.textContent = `${totalAccessories(current)} kom · ${owned.length}/${ACCESSORIES.length} vrsta`;
+  syncDropButton();
+}
+
+// One builder for the start screen and the in-arena palette, so a chip looks and
+// behaves the same in both places: it reads the same wardrobe and picking one
+// closes the palette in the HUD.
+function renderAccessoryChips(container: HTMLElement, current: Wardrobe, counts: number[]): void {
+  container.replaceChildren();
 
   const bare = document.createElement('button');
   bare.type = 'button';
@@ -342,8 +371,11 @@ function renderLook(): void {
   bare.title = 'Bez aksesoara';
   bare.setAttribute('aria-label', 'Bez aksesoara');
   bare.setAttribute('aria-pressed', current.look.accessory < 0 ? 'true' : 'false');
-  bare.addEventListener('click', () => chooseLook({ color: current.look.color, accessory: -1 }));
-  lookAccessories.appendChild(bare);
+  bare.addEventListener('click', () => {
+    chooseLook({ color: current.look.color, accessory: -1 });
+    setLookBar(false);
+  });
+  container.appendChild(bare);
 
   for (const item of ACCESSORIES) {
     const copies = counts[item.id] ?? 0;
@@ -357,9 +389,10 @@ function renderLook(): void {
     button.setAttribute('aria-label', button.title);
     button.disabled = copies < 1;
     button.setAttribute('aria-pressed', current.look.accessory === item.id ? 'true' : 'false');
-    button.addEventListener('click', () =>
-      chooseLook({ color: current.look.color, accessory: item.id }),
-    );
+    button.addEventListener('click', () => {
+      chooseLook({ color: current.look.color, accessory: item.id });
+      setLookBar(false);
+    });
 
     // A second copy of the same accessory is worth showing: returning one
     // spends a copy, not a type.
@@ -370,11 +403,8 @@ function renderLook(): void {
       button.appendChild(badge);
     }
 
-    lookAccessories.appendChild(button);
+    container.appendChild(button);
   }
-
-  lookCount.textContent = `${totalAccessories(current)} kom · ${owned.length}/${ACCESSORIES.length} vrsta`;
-  syncDropButton();
 }
 
 function scheduleWardrobeSave(): void {
@@ -717,6 +747,7 @@ function updateFind(find: FindHint | null): void {
 function setLiveUi(active: boolean): void {
   setEmoteBar(false);
   setChatBar(false);
+  setLookBar(false);
   chatInput.value = '';
   syncChatCount();
 
@@ -1054,6 +1085,11 @@ function wireUi(): void {
     setChatBar(!chatForm.classList.contains('is-open'));
   });
 
+  // The wardrobe of the arena, so an accessory can be changed mid-game.
+  lookButton.addEventListener('click', () => {
+    setLookBar(!lookBar.classList.contains('is-open'));
+  });
+
   chatForm.addEventListener('submit', (event) => {
     event.preventDefault();
     sendChatMessage();
@@ -1127,6 +1163,18 @@ function wireUi(): void {
     if (event.code === 'KeyF') {
       event.preventDefault();
       dropAccessory();
+      return;
+    }
+
+    if (event.code === 'KeyC') {
+      event.preventDefault();
+      setLookBar(!lookBar.classList.contains('is-open'));
+      return;
+    }
+
+    if (event.code === 'Escape') {
+      // Escape closes the palette and gives the keyboard back to the arena.
+      setLookBar(false);
       return;
     }
 
