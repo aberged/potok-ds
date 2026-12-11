@@ -16,7 +16,7 @@ test.describe('fish look', () => {
     // The wardrobe starts empty: a "nothing" chip and six locked accessories.
     const chips = block.locator('.look-chip');
     await expect(chips).toHaveCount(1 + ACCESSORIES.length);
-    await expect(page.locator('#look-count')).toHaveText(`0/${ACCESSORIES.length}`);
+    await expect(page.locator('#look-count')).toHaveText(`0 kom · 0/${ACCESSORIES.length} vrsta`);
     for (let index = 1; index <= ACCESSORIES.length; index += 1) {
       await expect(chips.nth(index)).toBeDisabled();
     }

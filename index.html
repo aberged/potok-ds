@@ -28,7 +28,7 @@
           </div>
         </div>
 
-        <p class="tagline">Mala ribica, velika struja.</p>
+        <p class="tagline">Plivaj, samo plivaj.</p>
 
         <div class="room-line">
           <span class="live-dot" aria-hidden="true"></span>
@@ -37,14 +37,10 @@
           <span class="muted">jedan tok za sve</span>
         </div>
 
-        <p class="start-copy">
-          Svi članovi ove grupe dele istu arenu. Sakupljaj svetlucave kapi u nizu, bori se sa strujom, izbegavaj kamenje i popni se na vrh živog poretka.
-        </p>
-
         <div id="look-block" class="look-block is-hidden">
           <div class="section-head">
             <span>Tvoja ribica</span>
-            <span id="look-count" class="muted">0/6</span>
+            <span id="look-count" class="muted">0 kom · 0/6 vrsta</span>
           </div>
           <div id="look-colors" class="look-colors" role="group" aria-label="Boja ribice"></div>
           <div id="look-accessories" class="look-accessories" role="group" aria-label="Aksesoari"></div>
@@ -72,6 +68,8 @@
           <span>obična kap +1</span>
           <span aria-hidden="true">·</span>
           <span>zlatna +5</span>
+          <span aria-hidden="true">·</span>
+          <span>aksesoar nazad +15</span>
         </div>
       </div>
     </section>
@@ -192,8 +190,17 @@
         </svg>
       </button>
 
+      <button id="btn-drop" class="drop-btn" type="button" aria-label="Nemaš aksesoar da vratiš" disabled>
+        <span class="drop-ring" aria-hidden="true"></span>
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M12 4v8.6m0 0 3.6-3.6M12 12.6 8.4 9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M4.8 15.4c0 2.6 3.2 4.6 7.2 4.6s7.2-2 7.2-4.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+        </svg>
+        <span id="drop-count" class="drop-count" aria-hidden="true"></span>
+      </button>
+
       <div class="game-hint">
-        <span class="desktop-hint">WASD ili strelice · Space trzaj (drži) · 1–6 emocije · T poruka</span>
+        <span class="desktop-hint">WASD ili strelice · Space trzaj (drži) · F vrati aksesoar (+15) · 1–6 emocije · T poruka</span>
         <span class="touch-hint">povuci joystick</span>
       </div>
     </div>

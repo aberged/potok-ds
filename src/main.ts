@@ -3,21 +3,25 @@ import type {
   PotokProfile,
   PotokSdk,
 } from './potok';
-import { DASH, FINDS, HALL, LOOK, MESSAGE, NET, RULES } from './game/config';
+import { DASH, FINDS, HALL, LOOK, MESSAGE, NET, RETURN, RULES } from './game/config';
 import { ArenaAudio, AUDIO_MUTED_KEY } from './game/audio';
 import { ACCESSORIES, accessoryName } from './game/accessories';
 import { PotokGame, type FindHint, type HudState } from './game/game';
 import {
-  EPOCH_ISO,
-  defaultLook,
+  accessoryCopies,
+  defaultWardrobe,
+  findAccessory,
   loadWardrobe,
   makeLookRecord,
   mergeWardrobe,
   normalizeLook,
+  ownedAccessories,
   paletteColorName,
   paletteCss,
   readLocalWardrobe,
   saveWardrobe,
+  spendAccessory,
+  totalAccessories,
   writeLocalWardrobe,
   type FishLook,
   type Wardrobe,
@@ -95,6 +99,8 @@ const toastElement = byId<HTMLDivElement>('toast');
 const joystick = byId<HTMLDivElement>('joystick');
 const joystickKnob = byId<HTMLDivElement>('joystick-knob');
 const actionButton = byId<HTMLButtonElement>('btn-action');
+const dropButton = byId<HTMLButtonElement>('btn-drop');
+const dropCount = byId<HTMLSpanElement>('drop-count');
 
 let sdk: PotokSdk | null = null;
 let storage: StorageLike | null = null;
@@ -241,11 +247,12 @@ function setAudioMuted(muted: boolean): void {
 }
 
 function currentWardrobe(): Wardrobe {
-  return wardrobe ?? { look: defaultLook(profile?.id ?? 0), owned: [], at: EPOCH_ISO };
+  return wardrobe ?? defaultWardrobe(profile?.id ?? 0);
 }
 
+/** Copies found and given back both belong to the signature: both are state. */
 function lookSignature(value: Wardrobe): string {
-  return `${value.look.color}:${value.look.accessory}:${value.owned.join(',')}`;
+  return `${value.look.color}:${value.look.accessory}:${value.found.join(',')}:${value.spent.join(',')}`;
 }
 
 function applyWardrobe(next: Wardrobe, persist: boolean): void {
@@ -266,10 +273,34 @@ function applyWardrobe(next: Wardrobe, persist: boolean): void {
 
 function chooseLook(look: FishLook): void {
   const base = currentWardrobe();
-  applyWardrobe(
-    { look: normalizeLook(look), owned: base.owned, at: new Date().toISOString() },
-    true,
-  );
+  applyWardrobe({ ...base, look: normalizeLook(look), at: new Date().toISOString() }, true);
+}
+
+/**
+ * Gives one copy of the worn accessory back to the stream: the wardrobe spends
+ * a copy, the arena pays `RULES.returnScore`, and the copy becomes a find the
+ * whole room sees. While another copy remains, the fish keeps wearing it.
+ */
+function dropAccessory(): void {
+  if (!game || !profile) {
+    return;
+  }
+
+  const current = currentWardrobe();
+  const spent = spendAccessory(current);
+  if (!spent) {
+    showToast('Nemaš aksesoar da vratiš u potok.');
+    return;
+  }
+
+  const name = accessoryName(current.look.accessory);
+  if (!game.returnAccessory(spent.look)) {
+    showToast('Sačekaj trenutak pre nego što vratiš aksesoar.');
+    return;
+  }
+
+  applyWardrobe({ ...spent, at: new Date().toISOString() }, true);
+  showToast(`${name} vraćen u potok · +${RULES.returnScore}`);
 }
 
 // The picker and the wardrobe are built from the same lists the fish uses, so a
@@ -277,11 +308,14 @@ function chooseLook(look: FishLook): void {
 function renderLook(): void {
   if (!profile) {
     lookBlock.classList.add('is-hidden');
+    syncDropButton();
     return;
   }
 
   lookBlock.classList.remove('is-hidden');
   const current = currentWardrobe();
+  const counts = accessoryCopies(current);
+  const owned = ownedAccessories(current);
 
   lookColors.replaceChildren();
   LOOK.palette.forEach((_, index) => {
@@ -312,24 +346,35 @@ function renderLook(): void {
   lookAccessories.appendChild(bare);
 
   for (const item of ACCESSORIES) {
-    const owned = current.owned.includes(item.id);
+    const copies = counts[item.id] ?? 0;
     const button = document.createElement('button');
     button.type = 'button';
-    button.className = ['look-chip', owned ? '' : 'is-locked', current.look.accessory === item.id ? 'is-active' : '']
+    button.className = ['look-chip', copies > 0 ? '' : 'is-locked', current.look.accessory === item.id ? 'is-active' : '']
       .filter(Boolean)
       .join(' ');
     button.textContent = item.glyph;
-    button.title = owned ? item.name : `${item.name} — još nije nađen`;
+    button.title = copies > 0 ? `${item.name} ×${copies}` : `${item.name} — još nije nađen`;
     button.setAttribute('aria-label', button.title);
-    button.disabled = !owned;
+    button.disabled = copies < 1;
     button.setAttribute('aria-pressed', current.look.accessory === item.id ? 'true' : 'false');
     button.addEventListener('click', () =>
       chooseLook({ color: current.look.color, accessory: item.id }),
     );
+
+    // A second copy of the same accessory is worth showing: returning one
+    // spends a copy, not a type.
+    if (copies > 1) {
+      const badge = document.createElement('span');
+      badge.className = 'look-chip-count';
+      badge.textContent = `×${copies}`;
+      button.appendChild(badge);
+    }
+
     lookAccessories.appendChild(button);
   }
 
-  lookCount.textContent = `${current.owned.length}/${ACCESSORIES.length}`;
+  lookCount.textContent = `${totalAccessories(current)} kom · ${owned.length}/${ACCESSORIES.length} vrsta`;
+  syncDropButton();
 }
 
 function scheduleWardrobeSave(): void {
@@ -370,7 +415,7 @@ async function loadLook(): Promise<void> {
   const local = readLocalWardrobe(storage, profile.id);
   const remote = await loadWardrobe(sdk, profile.id);
   const merged = mergeWardrobe(local, remote);
-  applyWardrobe(merged ?? { look: defaultLook(profile.id), owned: [], at: EPOCH_ISO }, false);
+  applyWardrobe(merged ?? defaultWardrobe(profile.id), false);
 }
 
 // The palette is built from the same list the bubble over a fish uses, so the
@@ -584,6 +629,7 @@ function updateLeaderboard(state: HudState): void {
 function handleHud(state: HudState): void {
   if (!state.running) {
     updateFind(null);
+    syncDropButton();
     return;
   }
 
@@ -595,6 +641,7 @@ function handleHud(state: HudState): void {
   hudPlayersTwo.textContent = String(state.players);
   updateCombo(state);
   updateDash(state);
+  syncDropButton(state.returnReadyInMs);
   updateFind(state.find);
   updateLeaderboard(state);
 }
@@ -608,6 +655,32 @@ function updateDash(state: HudState): void {
     '--dash',
     `${Math.round(Math.min(1, Math.max(0, progress)) * 100)}%`,
   );
+}
+
+// The drop button follows the wardrobe: it works only while the fish wears an
+// accessory it still has a copy of, its badge counts the copies and the ring
+// shows the cooldown of a return.
+function syncDropButton(readyInMs = 0): void {
+  const current = currentWardrobe();
+  const worn = current.look.accessory;
+  const copies = worn >= 0 ? (accessoryCopies(current)[worn] ?? 0) : 0;
+  const usable = copies > 0;
+
+  dropButton.disabled = !usable;
+  dropButton.classList.toggle('is-empty', !usable);
+  dropCount.textContent = copies > 1 ? `×${copies}` : '';
+  const label = usable
+    ? `Vrati ${accessoryName(worn)} u potok (+${RULES.returnScore})`
+    : 'Nemaš aksesoar da vratiš';
+  dropButton.title = label;
+  dropButton.setAttribute('aria-label', label);
+
+  const progress = readyInMs <= 0 ? 1 : 1 - readyInMs / RETURN.cooldownMs;
+  dropButton.style.setProperty(
+    '--drop',
+    `${Math.round(Math.min(1, Math.max(0, progress)) * 100)}%`,
+  );
+  dropButton.classList.toggle('is-ready', usable && readyInMs <= 0);
 }
 
 // A chain of one pays the same as a lone drop, so the chip only appears once
@@ -1028,6 +1101,11 @@ function wireUi(): void {
     game?.setDashHeld(false);
   });
 
+  // One press, one return: nothing is held here.
+  dropButton.addEventListener('click', () => {
+    dropAccessory();
+  });
+
   // Digits pick an emote without opening the palette, for players on a keyboard;
   // `T` opens the message field.
   window.addEventListener('keydown', (event) => {
@@ -1043,6 +1121,12 @@ function wireUi(): void {
     if (event.code === 'KeyT') {
       event.preventDefault();
       setChatBar(true);
+      return;
+    }
+
+    if (event.code === 'KeyF') {
+      event.preventDefault();
+      dropAccessory();
       return;
     }
 
@@ -1129,18 +1213,20 @@ async function boot(): Promise<void> {
       },
       onFind: (accessory) => {
         const base = currentWardrobe();
-        const owned = base.owned.includes(accessory)
-          ? base.owned
-          : [...base.owned, accessory];
+        const copies = accessoryCopies(base)[accessory] ?? 0;
         applyWardrobe(
           {
+            ...findAccessory(base, accessory),
             look: { color: base.look.color, accessory },
-            owned,
             at: new Date().toISOString(),
           },
           true,
         );
-        showToast(`Novi aksesoar: ${accessoryName(accessory)}`);
+        showToast(
+          copies > 0
+            ? `Još jedan: ${accessoryName(accessory)} (×${copies + 1})`
+            : `Novi aksesoar: ${accessoryName(accessory)}`,
+        );
       },
       onError: showToast,
     });

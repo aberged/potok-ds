@@ -2,7 +2,7 @@
 // the build stays a single file with no audio assets. Nothing is created until
 // `unlock()` runs inside a user gesture, which is what autoplay rules require.
 
-export type GameSound = 'pickup' | 'golden' | 'dash' | 'emote' | 'find';
+export type GameSound = 'pickup' | 'golden' | 'dash' | 'emote' | 'find' | 'return';
 
 export type SoundDetail = {
   /** Drops in the current chain; the tone climbs with it. */
@@ -114,6 +114,11 @@ export class ArenaAudio {
       case 'find':
         this.playBlip(context, master, 880, 0.12);
         this.playBlip(context, master, 1_320, 0.1, 0.09);
+        break;
+      // A return falls: the tone drops as the accessory goes back to the water.
+      case 'return':
+        this.playBlip(context, master, 620, 0.13);
+        this.playBlip(context, master, 410, 0.11, 0.08);
         break;
     }
   }

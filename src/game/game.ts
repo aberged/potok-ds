@@ -1,4 +1,4 @@
-import { DASH, NET, PLAYER, RENDER, RULES, WORLD } from './config';
+import { DASH, NET, PLAYER, RENDER, RETURN, RULES, WORLD } from './config';
 import type { GameSound, SoundDetail } from './audio';
 import {
   COMBO_IDLE,
@@ -11,7 +11,7 @@ import {
 import { findPointer } from './compass';
 import { canEmote, clampEmote } from './emotes';
 import { canSendMessage, normalizeMessage } from './messages';
-import { findAt, type WorldFind } from './finds';
+import { findAt, returnedFind, type WorldFind } from './finds';
 import { PlayerFish } from './fish';
 import { defaultLook, normalizeLook, type FishLook } from './looks';
 import { InputController, screenAxesToWorld } from './input';
@@ -38,6 +38,7 @@ import {
   currentAt,
   dragBlockedSwim,
   findSpawn,
+  nearestAnchor,
   pickupDistanceSquared,
   slowFactorAt,
 } from './world';
@@ -62,6 +63,8 @@ export type HudState = {
   combo: { chain: number; multiplier: number; remainingMs: number };
   /** Time until the dash is ready again; 0 when it can fire. */
   dashReadyInMs: number;
+  /** Time until another accessory can go back to the stream; 0 when it can. */
+  returnReadyInMs: number;
   /** The accessory waiting on the water, or `null` between two of them. */
   find: FindHint | null;
 };
@@ -148,10 +151,18 @@ export class PotokGame {
   private find: WorldFind | null = null;
   private findCheckedAt = 0;
   private readonly findTaken = new Set<string>();
+  /**
+   * The find a return left behind: the whole room sees it, but the fish that
+   * made it cannot take it back, or the points would loop.
+   */
+  private returned: { find: WorldFind; ownerId: number } | null = null;
+  private returnedTaken = false;
+  private returnedSerial = 0;
   private dashUntil = 0;
   private dashReadyAt = 0;
   private dashX = 0;
   private dashZ = 0;
+  private returnReadyAt = 0;
   private running = false;
   private paused = false;
   private roomCount = 0;
@@ -193,6 +204,7 @@ export class PotokGame {
     this.dashReadyAt = 0;
     this.dashX = 0;
     this.dashZ = 0;
+    this.returnReadyAt = 0;
     this.running = true;
     this.paused = false;
     this.roomCount = Math.max(this.roomCount, 1);
@@ -207,7 +219,9 @@ export class PotokGame {
     this.find = null;
     this.findCheckedAt = 0;
     this.findTaken.clear();
-    this.scene.hideFind();
+    this.clearReturned();
+    this.scene.hideFind('schedule');
+    this.scene.hideFind('returned');
 
     const spawn = findSpawn(this.scene.layout, profile.id);
     const look = this.look ?? defaultLook(profile.id);
@@ -259,7 +273,9 @@ export class PotokGame {
     this.combo = COMBO_IDLE;
     this.find = null;
     this.findTaken.clear();
-    this.scene.hideFind();
+    this.clearReturned();
+    this.scene.hideFind('schedule');
+    this.scene.hideFind('returned');
     this.localProfile = null;
     this.runId = '';
     this.roomCount = 0;
@@ -379,11 +395,29 @@ export class PotokGame {
       return;
     }
 
+    if (message.t === 'r') {
+      // A fish gave an accessory back: the find it made is the room's.
+      const point = this.scene.layout.pickups[message.n];
+      if (point) {
+        const find = returnedFind(message.i, message.a, message.n, Date.now());
+        this.returned = { find, ownerId: sender.profile_id };
+        this.returnedTaken = false;
+        this.scene.showFind('returned', message.a, point.x, point.z, find.expiresAt);
+        this.hudDirty = true;
+      }
+      return;
+    }
+
     if (message.t === 'a') {
-      // Someone picked the find up: it is gone for everyone until the next one.
+      // Someone picked a find up: it is gone for everyone until the next one.
       if (message.s === this.find?.id) {
         this.findTaken.add(message.s);
-        this.scene.hideFind();
+        this.scene.hideFind('schedule');
+      }
+
+      if (message.s === this.returned?.find.id) {
+        this.returnedTaken = true;
+        this.scene.hideFind('returned');
       }
       return;
     }
@@ -472,6 +506,64 @@ export class PotokGame {
     this.local.fish.showMessage(message, now / 1000);
     this.options.send({ t: 'm', r: this.runId, m: message });
     return true;
+  }
+
+  /**
+   * Hands one copy of the worn accessory back to the stream: the score pays
+   * `RULES.returnScore`, the copy becomes a find the whole room shares, and the
+   * fish wears what the wardrobe in `main.ts` says is left. `false` when there
+   * is nothing to give back or the cooldown is still running, so the caller
+   * leaves its wardrobe untouched.
+   */
+  returnAccessory(look: FishLook): boolean {
+    const worn = this.look?.accessory ?? -1;
+    if (!this.running || !this.local || !this.runId || worn < 0) {
+      return false;
+    }
+
+    const now = performance.now();
+    if (now < this.returnReadyAt) {
+      return false;
+    }
+
+    this.returnReadyAt = now + RETURN.cooldownMs;
+    this.look = normalizeLook(look);
+    this.local.fish.setLook(this.look);
+    this.score = Math.min(WORLD.maxScore, this.score + RULES.returnScore);
+    this.local.fish.setScore(this.score);
+    this.hudDirty = true;
+    this.options.onScore(this.score, this.runId);
+    this.options.onSound?.('return');
+    this.placeReturned(worn);
+    this.sendState();
+    return true;
+  }
+
+  /**
+   * The find a return leaves behind: on the anchor closest to the fish, named
+   * so that a take hides the same offer on every client.
+   */
+  private placeReturned(accessory: number): void {
+    const local = this.local;
+    if (!local) {
+      return;
+    }
+
+    const layout = this.scene.layout;
+    const anchor = nearestAnchor(layout, local.x, local.z);
+    const point = anchor >= 0 ? layout.pickups[anchor] : null;
+    if (!point) {
+      return;
+    }
+
+    this.returnedSerial += 1;
+    const id = `${this.runId.slice(0, 8)}:${accessory}:${this.returnedSerial}`;
+    const find = returnedFind(id, accessory, anchor, Date.now());
+    this.returned = { find, ownerId: this.localProfile?.id ?? 0 };
+    this.returnedTaken = false;
+    this.scene.showFind('returned', accessory, point.x, point.z, find.expiresAt);
+    this.options.send({ t: 'r', r: this.runId, a: accessory, n: anchor, i: id });
+    this.hudDirty = true;
   }
 
   private readonly frame = (now: number): void => {
@@ -583,6 +675,7 @@ export class PotokGame {
     this.scene.setFocus(local.x + driftX * 0.14, local.z + driftZ * 0.14);
 
     this.refreshFind(now);
+    this.refreshReturned();
 
     for (const drop of this.pickups) {
       const phase = pickupPhase(drop.awayUntil, now);
@@ -605,17 +698,9 @@ export class PotokGame {
       }
     }
 
-    const find = this.find;
-    if (find && !this.findTaken.has(find.id) && Date.now() < find.expiresAt) {
-      const anchor = layout.pickups[find.anchor];
-      if (anchor) {
-        const distance = pickupDistanceSquared(local.x, local.z, anchor);
-        const hitRadius = WORLD.pickupRadius + WORLD.fishRadius + 0.35;
-        if (distance <= hitRadius * hitRadius) {
-          this.collectFind(find);
-        }
-      }
-    }
+    // Both offers on the water can be taken: the scheduled find and a returned
+    // one, whichever the fish swims into.
+    this.checkFinds(local);
 
     for (const player of this.remote.values()) {
       const stale = now - player.lastAt > NET.staleMs;
@@ -699,55 +784,132 @@ export class PotokGame {
     this.findTaken.clear();
 
     if (!next) {
-      this.scene.hideFind();
+      this.scene.hideFind('schedule');
       return;
     }
 
     const anchor = layout.pickups[next.anchor];
     if (!anchor) {
-      this.scene.hideFind();
+      this.scene.hideFind('schedule');
       return;
     }
 
-    this.scene.showFind(next.accessory, anchor.x, anchor.z, next.expiresAt);
+    this.scene.showFind('schedule', next.accessory, anchor.x, anchor.z, next.expiresAt);
     this.hudDirty = true;
   }
 
+  /** The find the fish is swimming into right now, of either slot. */
+  private checkFinds(local: LocalFish): void {
+    const layout = this.scene.layout;
+    const wall = Date.now();
+    const hitRadius = WORLD.pickupRadius + WORLD.fishRadius + 0.35;
+
+    const schedule = this.find;
+    if (schedule && !this.findTaken.has(schedule.id) && wall < schedule.expiresAt) {
+      const anchor = layout.pickups[schedule.anchor];
+      if (anchor && pickupDistanceSquared(local.x, local.z, anchor) <= hitRadius * hitRadius) {
+        this.collectFind(schedule);
+      }
+    }
+
+    const returned = this.returned;
+    // The fish that gave the copy back cannot take its own find again, or the
+    // points of a return would loop straight back into the wardrobe.
+    if (
+      returned &&
+      !this.returnedTaken &&
+      returned.ownerId !== this.localProfile?.id &&
+      wall < returned.find.expiresAt
+    ) {
+      const anchor = layout.pickups[returned.find.anchor];
+      if (anchor && pickupDistanceSquared(local.x, local.z, anchor) <= hitRadius * hitRadius) {
+        this.collectFind(returned.find);
+      }
+    }
+  }
+
+  /** Forgets a returned find once it was taken or has run out. */
+  private refreshReturned(): void {
+    const returned = this.returned;
+    if (!returned) {
+      return;
+    }
+
+    if (this.returnedTaken || Date.now() >= returned.find.expiresAt) {
+      this.clearReturned();
+      this.scene.hideFind('returned');
+      this.hudDirty = true;
+    }
+  }
+
+  private clearReturned(): void {
+    this.returned = null;
+    this.returnedTaken = false;
+  }
+
   private collectFind(find: WorldFind): void {
-    this.findTaken.add(find.id);
-    this.scene.hideFind();
+    // A find is named by its slot, so a take hides the same offer everywhere.
+    if (this.returned?.find.id === find.id) {
+      this.returnedTaken = true;
+      this.scene.hideFind('returned');
+    } else {
+      this.findTaken.add(find.id);
+      this.scene.hideFind('schedule');
+    }
+
     this.hudDirty = true;
     this.options.onFind?.(find.accessory);
     this.options.onSound?.('find');
-    // Cosmetic only, so the find never touches the score or the hall of fame.
+    // A find only fills the wardrobe; the score pays for giving a copy back.
     this.options.send({ t: 'a', r: this.runId, s: find.id });
   }
 
   /**
-   * The find as the HUD pointer needs it, or `null` once it is taken or gone.
-   * The arrow points at the anchor the schedule picked, so the chip appears and
-   * disappears with the offer itself.
+   * The nearest offer the HUD pointer can name, or `null` when nothing is on
+   * the water. A returned find is skipped for the fish that made it, because
+   * that fish cannot take it back.
    */
   private findHint(): FindHint | null {
-    const find = this.find;
     const local = this.local;
-    if (!find || !local || this.findTaken.has(find.id)) {
+    if (!local) {
       return null;
     }
 
-    const remainingMs = find.expiresAt - Date.now();
-    const anchor = this.scene.layout.pickups[find.anchor];
-    if (remainingMs <= 0 || !anchor) {
-      return null;
+    const wall = Date.now();
+    const candidates: WorldFind[] = [];
+
+    const schedule = this.find;
+    if (schedule && !this.findTaken.has(schedule.id)) {
+      candidates.push(schedule);
     }
 
-    const pointer = findPointer({ x: local.x, z: local.z }, anchor);
-    return {
-      angle: pointer.angle,
-      distance: pointer.distance,
-      accessory: find.accessory,
-      remainingMs,
-    };
+    const returned = this.returned;
+    if (returned && !this.returnedTaken && returned.ownerId !== this.localProfile?.id) {
+      candidates.push(returned.find);
+    }
+
+    let best: FindHint | null = null;
+    for (const find of candidates) {
+      const remainingMs = find.expiresAt - wall;
+      const anchor = this.scene.layout.pickups[find.anchor];
+      if (remainingMs <= 0 || !anchor) {
+        continue;
+      }
+
+      const pointer = findPointer({ x: local.x, z: local.z }, anchor);
+      if (best && best.distance <= pointer.distance) {
+        continue;
+      }
+
+      best = {
+        angle: pointer.angle,
+        distance: pointer.distance,
+        accessory: find.accessory,
+        remainingMs,
+      };
+    }
+
+    return best;
   }
 
   private collectPickup(drop: ArenaPickup, now: number): void {
@@ -796,6 +958,7 @@ export class PotokGame {
           leaderboard: [],
           combo: { chain: 0, multiplier: 1, remainingMs: 0 },
           dashReadyInMs: 0,
+          returnReadyInMs: 0,
           find: null,
         });
       }
@@ -839,6 +1002,7 @@ export class PotokGame {
         remainingMs: comboRemainingMs(this.combo, now),
       },
       dashReadyInMs: Math.max(0, this.dashReadyAt - now),
+      returnReadyInMs: Math.max(0, this.returnReadyAt - now),
       find: this.findHint(),
     });
     this.lastHud = now;

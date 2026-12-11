@@ -8,6 +8,7 @@ import {
   findSpawn,
   generateWorld,
   isInsideRock,
+  nearestAnchor,
   resolvePosition,
   slowFactorAt,
   type WorldLayout,
@@ -207,5 +208,22 @@ describe('stream', () => {
 
     expect(slowFactorAt(layout, lily.x, lily.z)).toBeCloseTo(RULES.lilySlow);
     expect(slowFactorAt(layout, WORLD.playX, -WORLD.playZ)).toBe(1);
+  });
+});
+
+describe('nearestAnchor', () => {
+  const layout = generateWorld(20261209);
+
+  it('names the anchor closest to the fish', () => {
+    const target = layout.pickups[5];
+    if (!target) {
+      throw new Error('missing anchor');
+    }
+
+    expect(nearestAnchor(layout, target.x, target.z)).toBe(5);
+  });
+
+  it('has nothing to name without anchors', () => {
+    expect(nearestAnchor({ ...layout, pickups: [] }, 0, 0)).toBe(-1);
   });
 });

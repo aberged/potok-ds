@@ -4,7 +4,7 @@
 // so the timing can be tested.
 
 import { FINDS } from './config';
-import { accessoryIndexFor } from './accessories';
+import { accessoryIndexFor, clampAccessory } from './accessories';
 import { hashString, mulberry32 } from './rng';
 
 export type WorldFind = {
@@ -44,6 +44,29 @@ export function findAt(seed: number, nowMs: number, anchorCount: number): WorldF
   }
 
   return { id: `${bucket}:${accessory}`, accessory, anchor, appearsAt, expiresAt };
+}
+
+/**
+ * The find a fish leaves behind by giving an accessory back: it lands on
+ * `anchor`, lives as long as a scheduled find, and carries a name the whole
+ * room shares, so a take hides the same offer everywhere.
+ */
+export function returnedFind(
+  id: string,
+  accessory: number,
+  anchor: number,
+  nowMs: number,
+): WorldFind {
+  const appearsAt = Number.isFinite(nowMs) ? nowMs : Date.now();
+  const index = clampAccessory(accessory);
+
+  return {
+    id,
+    accessory: index < 0 ? 0 : index,
+    anchor: Math.max(0, Math.floor(anchor)),
+    appearsAt,
+    expiresAt: appearsAt + FINDS.lifetimeMs,
+  };
 }
 
 /** How much of the find's life is left, from 1 to 0; 0 once it is gone. */

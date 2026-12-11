@@ -308,6 +308,26 @@ export function findSpawn(layout: WorldLayout, playerId: number): { x: number; z
   return { x: 0, z: 0 };
 }
 
+/**
+ * The anchor closest to a fish: where an accessory given back lands, so it
+ * goes into the water where it was returned. `-1` when the world has no
+ * anchors at all.
+ */
+export function nearestAnchor(layout: WorldLayout, x: number, z: number): number {
+  let nearest = -1;
+  let nearestDistance = Number.POSITIVE_INFINITY;
+
+  layout.pickups.forEach((pickup, index) => {
+    const distance = distanceSquared(x, z, pickup.x, pickup.z);
+    if (distance < nearestDistance) {
+      nearestDistance = distance;
+      nearest = index;
+    }
+  });
+
+  return nearest;
+}
+
 export function isInsideRock(x: number, z: number, radius: number, rocks: readonly WorldRock[]): boolean {
   for (const rock of rocks) {
     const gap = rock.radius + radius;

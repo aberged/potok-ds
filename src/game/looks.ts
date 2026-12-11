@@ -2,7 +2,7 @@
 // has been found. Kept pure (no three.js) so the rules and the stored record
 // can be tested; the meshes are built in `fish.ts`.
 
-import { LOOK } from './config';
+import { ACCESSORY, LOOK } from './config';
 import { clampAccessory } from './accessories';
 import type { PotokSdk } from '../potok';
 import type { StorageLike } from './hof';
@@ -15,10 +15,18 @@ export type FishLook = {
   accessory: number;
 };
 
-/** What a profile owns and wears; `at` orders two copies of the same wardrobe. */
+/**
+ * What a profile has found and what it has given back to the stream. Both
+ * lists only ever grow, so a merge never loses a copy and a returned copy never
+ * comes back: the copies the fish owns are the difference between the two.
+ */
 export type Wardrobe = {
   look: FishLook;
-  owned: number[];
+  /** Copies found, per accessory id. */
+  found: number[];
+  /** Copies given back, per accessory id. */
+  spent: number[];
+  /** Orders two copies of the same wardrobe. */
   at: string;
 };
 
@@ -27,7 +35,13 @@ export type LookRecord = {
   kind: 'look';
   playerId: number;
   color: number;
+  /**
+   * Which accessories are owned, derived from `found`/`spent`; written so a
+   * reader that only knows the older shape still sees the wardrobe.
+   */
   owned: number[];
+  found: number[];
+  spent: number[];
   worn: number;
   at: string;
 };
@@ -36,6 +50,9 @@ export const LOOK_KIND = 'look';
 
 /** Before any wardrobe was saved: keeps a real record newer than a default. */
 export const EPOCH_ISO = new Date(0).toISOString();
+
+/** Counting stops here, so a broken record cannot store a huge number. */
+const MAX_COPIES = 99;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -70,6 +87,16 @@ export function defaultLook(profileId: number): FishLook {
   return { color: clampColor(hashUnit(profileId) * LOOK.palette.length), accessory: -1 };
 }
 
+/** Zero copies of every accessory, ready to be counted. */
+export function emptyCopies(): number[] {
+  return new Array<number>(ACCESSORY.count).fill(0);
+}
+
+/** A wardrobe with nothing found yet. */
+export function defaultWardrobe(profileId: number): Wardrobe {
+  return { look: defaultLook(profileId), found: emptyCopies(), spent: emptyCopies(), at: EPOCH_ISO };
+}
+
 export function normalizeLook(value: unknown): FishLook {
   if (!isRecord(value)) {
     return { color: 0, accessory: -1 };
@@ -100,12 +127,106 @@ export function normalizeOwned(value: unknown): number[] {
   return [...owned].sort((left, right) => left - right);
 }
 
+/** Copies per accessory, one slot per accessory, whole numbers within bounds. */
+export function normalizeCopies(value: unknown): number[] {
+  const copies = emptyCopies();
+  if (!Array.isArray(value)) {
+    return copies;
+  }
+
+  for (let index = 0; index < copies.length; index += 1) {
+    const entry = value[index];
+    if (finiteNumber(entry)) {
+      copies[index] = Math.min(MAX_COPIES, Math.max(0, Math.round(entry)));
+    }
+  }
+
+  return copies;
+}
+
+/**
+ * A record from before the counting only knew which types were owned, so it
+ * reads as one copy of each.
+ */
+export function copiesFromOwned(value: unknown): number[] {
+  const copies = emptyCopies();
+  for (const accessory of normalizeOwned(value)) {
+    copies[accessory] = 1;
+  }
+  return copies;
+}
+
+/** Given-back copies can never outnumber the found ones. */
+function normalizeSpent(found: readonly number[], value: unknown): number[] {
+  return normalizeCopies(value).map((copies, index) => Math.min(copies, found[index] ?? 0));
+}
+
+/** Copies in the wardrobe: what was found minus what was given back. */
+export function accessoryCopies(wardrobe: Pick<Wardrobe, 'found' | 'spent'>): number[] {
+  const found = normalizeCopies(wardrobe.found);
+  const spent = normalizeSpent(found, wardrobe.spent);
+  return found.map((copies, index) => copies - (spent[index] ?? 0));
+}
+
+export function ownedAccessories(wardrobe: Pick<Wardrobe, 'found' | 'spent'>): number[] {
+  return accessoryCopies(wardrobe)
+    .map((copies, index) => (copies > 0 ? index : -1))
+    .filter((index) => index >= 0);
+}
+
+/** Every copy of every accessory, for the count next to the wardrobe. */
+export function totalAccessories(wardrobe: Pick<Wardrobe, 'found' | 'spent'>): number {
+  return accessoryCopies(wardrobe).reduce((sum, copies) => sum + copies, 0);
+}
+
+/** One more copy of `accessory`: a find landed in the wardrobe. */
+export function findAccessory(wardrobe: Wardrobe, accessory: number): Wardrobe {
+  const id = clampAccessory(accessory);
+  if (id < 0) {
+    return wardrobe;
+  }
+
+  const found = normalizeCopies(wardrobe.found);
+  found[id] = Math.min(MAX_COPIES, (found[id] ?? 0) + 1);
+  return { ...wardrobe, found };
+}
+
+/**
+ * Gives one copy of the worn accessory back to the stream. `null` when the fish
+ * wears nothing or has no copy left. While another copy remains the fish keeps
+ * wearing the same accessory; with the last copy gone it is bare.
+ */
+export function spendAccessory(wardrobe: Wardrobe): Wardrobe | null {
+  const worn = clampAccessory(wardrobe.look.accessory);
+  if (worn < 0) {
+    return null;
+  }
+
+  const found = normalizeCopies(wardrobe.found);
+  const spent = normalizeSpent(found, wardrobe.spent);
+  if ((found[worn] ?? 0) - (spent[worn] ?? 0) < 1) {
+    return null;
+  }
+
+  spent[worn] = Math.min(MAX_COPIES, (spent[worn] ?? 0) + 1);
+  const remaining = (found[worn] ?? 0) - (spent[worn] ?? 0);
+
+  return {
+    look: { color: wardrobe.look.color, accessory: remaining > 0 ? worn : -1 },
+    found,
+    spent,
+    at: wardrobe.at,
+  };
+}
+
 export function makeLookRecord(
   playerId: number,
   wardrobe: Wardrobe,
   at = new Date().toISOString(),
 ): LookRecord {
-  const owned = normalizeOwned(wardrobe.owned);
+  const found = normalizeCopies(wardrobe.found);
+  const spent = normalizeSpent(found, wardrobe.spent);
+  const owned = ownedAccessories({ found, spent });
   const worn = clampAccessory(wardrobe.look.accessory);
 
   return {
@@ -114,6 +235,8 @@ export function makeLookRecord(
     playerId: Math.round(playerId),
     color: clampColor(wardrobe.look.color),
     owned,
+    found,
+    spent,
     // A fish cannot wear what it does not own, whatever the caller asked for.
     worn: worn >= 0 && owned.includes(worn) ? worn : -1,
     at,
@@ -138,7 +261,16 @@ export function parseLookRecord(value: unknown): LookRecord | null {
     return null;
   }
 
-  const owned = normalizeOwned(value.owned);
+  // A type named in `owned` is never lost to a shorter `found`, so a record
+  // written next to this one cannot make an accessory disappear.
+  const legacy = copiesFromOwned(value.owned);
+  const found = Array.isArray(value.found) ? normalizeCopies(value.found) : legacy;
+  for (let index = 0; index < found.length; index += 1) {
+    found[index] = Math.max(found[index] ?? 0, legacy[index] ?? 0);
+  }
+
+  const spent = normalizeSpent(found, value.spent);
+  const owned = ownedAccessories({ found, spent });
   const worn = clampAccessory(value.worn);
 
   return {
@@ -147,6 +279,8 @@ export function parseLookRecord(value: unknown): LookRecord | null {
     playerId: Math.round(value.playerId),
     color: clampColor(value.color),
     owned,
+    found,
+    spent,
     worn: worn >= 0 && owned.includes(worn) ? worn : -1,
     at: new Date(String(value.at)).toISOString(),
   };
@@ -155,14 +289,24 @@ export function parseLookRecord(value: unknown): LookRecord | null {
 export function wardrobeFromRecord(record: LookRecord): Wardrobe {
   return {
     look: { color: record.color, accessory: record.worn },
-    owned: record.owned,
+    found: record.found,
+    spent: record.spent,
     at: record.at,
   };
 }
 
+/** Both lists keep the larger count per accessory. */
+function mergeCopies(left: unknown, right: unknown): number[] {
+  const first = normalizeCopies(left);
+  const second = normalizeCopies(right);
+  return first.map((copies, index) => Math.max(copies, second[index] ?? 0));
+}
+
 /**
  * Two copies of the same wardrobe: the newer `at` decides the colour and the
- * worn accessory, while what was found is only ever added.
+ * worn accessory, while copies found and copies given back are merged per
+ * accessory. Both lists only grow, so a copy found on either side stays found
+ * and a copy given back stays given back, however often the two copies meet.
  */
 export function mergeWardrobe(local: Wardrobe | null, remote: Wardrobe | null): Wardrobe | null {
   if (!local) {
@@ -173,12 +317,17 @@ export function mergeWardrobe(local: Wardrobe | null, remote: Wardrobe | null): 
   }
 
   const newer = remote.at > local.at ? remote : local;
-  const owned = normalizeOwned([...local.owned, ...remote.owned]);
+  const found = mergeCopies(local.found, remote.found);
+  const spent = mergeCopies(local.spent, remote.spent).map((copies, index) =>
+    Math.min(copies, found[index] ?? 0),
+  );
+  const owned = ownedAccessories({ found, spent });
   const worn = clampAccessory(newer.look.accessory);
 
   return {
     look: { color: newer.look.color, accessory: worn >= 0 && owned.includes(worn) ? worn : -1 },
-    owned,
+    found,
+    spent,
     at: newer.at,
   };
 }

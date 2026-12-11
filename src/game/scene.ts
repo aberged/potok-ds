@@ -42,6 +42,26 @@ type BurstVisual = {
   startedAt: number;
 };
 
+/**
+ * The two offers that can lie on the water at once: the one the schedule of the
+ * world picked and the one a fish made by giving an accessory back.
+ */
+export type FindSlot = 'schedule' | 'returned';
+
+const FIND_SLOTS: readonly FindSlot[] = ['schedule', 'returned'];
+
+type FindVisual = {
+  group: THREE.Group;
+  halo: THREE.Sprite;
+  haloMaterial: THREE.SpriteMaterial;
+  ring: THREE.Mesh;
+  ringMaterial: THREE.MeshBasicMaterial;
+  mesh: THREE.Object3D | null;
+  expiresAt: number;
+  /** Offsets the bob, so two finds on the water do not move as one. */
+  phase: number;
+};
+
 const cameraFollow = 5.2;
 
 /** How long a drop takes to grow back into place after it respawns. */
@@ -177,12 +197,8 @@ export class PotokScene {
   private readonly flowVisuals: FlowVisual[] = [];
   private readonly bursts: BurstVisual[] = [];
   private nextBurst = 0;
-  private readonly findGroup: THREE.Group;
-  private readonly findHalo: THREE.Sprite;
-  private readonly findRing: THREE.Mesh;
-  private readonly findRingMaterial: THREE.MeshBasicMaterial;
-  private findMesh: THREE.Object3D | null = null;
-  private findExpiresAt = 0;
+  /** Both offers on the water, each with its own ring and halo. */
+  private readonly finds = new Map<FindSlot, FindVisual>();
   /** Materials whose foam texture scrolls; `speed` is in UV a second. */
   private readonly flowMaterials: { material: THREE.MeshBasicMaterial; speed: number }[] = [];
   private readonly foamMaterials: THREE.MeshBasicMaterial[] = [];
@@ -255,32 +271,11 @@ export class PotokScene {
     this.buildBursts();
     this.buildPickups();
 
-    // The find on the water: one group reused for whichever accessory is up.
-    this.findRingMaterial = new THREE.MeshBasicMaterial({
-      color: 0xffe4a1,
-      transparent: true,
-      opacity: 0.4,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-      blending: THREE.AdditiveBlending,
+    // The finds on the water: one ring and halo per slot, reused for whichever
+    // accessory is up. The phases keep two finds from bobbing in step.
+    FIND_SLOTS.forEach((slot, index) => {
+      this.finds.set(slot, this.buildFind(index * 1.7));
     });
-    this.findRing = new THREE.Mesh(new THREE.RingGeometry(0.66, 0.86, 32), this.findRingMaterial);
-    this.findRing.rotation.x = -Math.PI / 2;
-    this.findHalo = new THREE.Sprite(
-      new THREE.SpriteMaterial({
-        map: makeHaloTexture(),
-        color: 0xffe4a1,
-        transparent: true,
-        depthWrite: false,
-        opacity: 0.8,
-        blending: THREE.AdditiveBlending,
-      }),
-    );
-    this.findHalo.scale.setScalar(2.4);
-    this.findGroup = new THREE.Group();
-    this.findGroup.add(this.findHalo, this.findRing);
-    this.findGroup.visible = false;
-    this.scene.add(this.findGroup);
 
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(host);
@@ -328,28 +323,70 @@ export class PotokScene {
     }
   }
 
+  /** Builds the ring, halo and group one find slot is drawn with. */
+  private buildFind(phase: number): FindVisual {
+    const ringMaterial = new THREE.MeshBasicMaterial({
+      color: 0xffe4a1,
+      transparent: true,
+      opacity: 0.4,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+    });
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.66, 0.86, 32), ringMaterial);
+    ring.rotation.x = -Math.PI / 2;
+
+    const haloMaterial = new THREE.SpriteMaterial({
+      map: makeHaloTexture(),
+      color: 0xffe4a1,
+      transparent: true,
+      depthWrite: false,
+      opacity: 0.8,
+      blending: THREE.AdditiveBlending,
+    });
+    const halo = new THREE.Sprite(haloMaterial);
+    halo.scale.setScalar(2.4);
+
+    const group = new THREE.Group();
+    group.add(halo, ring);
+    group.visible = false;
+    this.scene.add(group);
+
+    return { group, halo, haloMaterial, ring, ringMaterial, mesh: null, expiresAt: 0, phase };
+  }
+
   /** Puts a find on the water; it stays until `hideFind` or its expiry. */
-  showFind(accessory: number, x: number, z: number, expiresAt: number): void {
-    if (this.findMesh) {
-      this.findMesh.removeFromParent();
-      this.findMesh = null;
+  showFind(slot: FindSlot, accessory: number, x: number, z: number, expiresAt: number): void {
+    const visual = this.finds.get(slot);
+    if (!visual) {
+      return;
+    }
+
+    if (visual.mesh) {
+      visual.mesh.removeFromParent();
+      visual.mesh = null;
     }
 
     const mesh = createAccessoryMesh(accessory);
     if (mesh) {
       mesh.scale.multiplyScalar(2.4);
-      this.findGroup.add(mesh);
-      this.findMesh = mesh;
+      visual.group.add(mesh);
+      visual.mesh = mesh;
     }
 
-    this.findGroup.position.set(x, 0.85, z);
-    this.findGroup.visible = true;
-    this.findExpiresAt = expiresAt;
+    visual.group.position.set(x, 0.85, z);
+    visual.group.visible = true;
+    visual.expiresAt = expiresAt;
   }
 
-  hideFind(): void {
-    this.findGroup.visible = false;
-    this.findExpiresAt = 0;
+  hideFind(slot: FindSlot): void {
+    const visual = this.finds.get(slot);
+    if (!visual) {
+      return;
+    }
+
+    visual.group.visible = false;
+    visual.expiresAt = 0;
   }
 
   /** A ring and bubbles where a fish dashed; the pool recycles the oldest. */
@@ -431,20 +468,27 @@ export class PotokScene {
       visual.mesh.scale.setScalar(1 + Math.sin(time * 0.8 + visual.phase) * 0.03);
     }
 
-    if (this.findGroup.visible) {
-      const left = this.findExpiresAt - Date.now();
-      if (left <= 0) {
-        this.hideFind();
-      } else {
-        // The ring closes as the find runs out, so its time is visible.
-        const life = Math.min(1, left / FINDS.lifetimeMs);
-        this.findGroup.rotation.y += dt * 0.9;
-        this.findGroup.position.y = 0.85 + Math.sin(time * 2.4) * 0.08;
-        this.findHalo.scale.setScalar(2.2 + Math.sin(time * 3.1) * 0.16);
-        this.findHalo.material.opacity = 0.5 + life * 0.4;
-        this.findRing.scale.setScalar(0.45 + life * 0.75);
-        this.findRingMaterial.opacity = 0.18 + life * 0.35;
+    for (const visual of this.finds.values()) {
+      if (!visual.group.visible) {
+        continue;
       }
+
+      const left = visual.expiresAt - Date.now();
+      if (left <= 0) {
+        visual.group.visible = false;
+        visual.expiresAt = 0;
+        continue;
+      }
+
+      // The ring closes as the find runs out, so its time is visible.
+      const life = Math.min(1, left / FINDS.lifetimeMs);
+      const bob = Math.sin(time * 2.4 + visual.phase);
+      visual.group.rotation.y += dt * 0.9;
+      visual.group.position.y = 0.85 + bob * 0.08;
+      visual.halo.scale.setScalar(2.2 + Math.sin(time * 3.1 + visual.phase) * 0.16);
+      visual.haloMaterial.opacity = 0.5 + life * 0.4;
+      visual.ring.scale.setScalar(0.45 + life * 0.75);
+      visual.ringMaterial.opacity = 0.18 + life * 0.35;
     }
 
     for (const burst of this.bursts) {

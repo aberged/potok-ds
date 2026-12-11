@@ -88,6 +88,24 @@ describe('parseLiveMessage', () => {
     expect(parseLiveMessage({ t: 'a', r: 'run-1', s: 4 })).toBeNull();
   });
 
+  it('accepts a returned find and clamps its anchor', () => {
+    expect(parseLiveMessage({ t: 'r', r: 'run-1', a: 2, n: 9, i: 'run-1:2:1' })).toEqual({
+      t: 'r',
+      r: 'run-1',
+      a: 2,
+      n: 9,
+      i: 'run-1:2:1',
+    });
+    expect(parseLiveMessage({ t: 'r', r: 'run-1', a: 99, n: 99, i: 'x' })).toMatchObject({
+      a: ACCESSORY.count - 1,
+      n: 63,
+    });
+    expect(parseLiveMessage({ t: 'r', r: 'run-1', a: 1, n: 1 })).toBeNull();
+    expect(parseLiveMessage({ t: 'r', r: 'run-1', a: 1, i: 'x' })).toBeNull();
+    expect(parseLiveMessage({ t: 'r', r: 'run-1', n: 1, i: 'x' })).toBeNull();
+    expect(parseLiveMessage({ t: 'r', r: 'run-1', a: 1, n: 1, i: '' })).toBeNull();
+  });
+
   it('accepts a message and cleans its text', () => {
     expect(parseLiveMessage({ t: 'm', r: 'run-1', m: '  hej   tamo  ' })).toEqual({
       t: 'm',

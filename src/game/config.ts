@@ -53,6 +53,8 @@ export const RULES = {
   currentStrength: 2.2,
   maxDriftSpeed: 14,
   lilySlow: 0.62,
+  /** What giving one accessory back to the stream pays, flat and without combo. */
+  returnScore: 15,
 } as const;
 
 export const NET = {
@@ -126,6 +128,14 @@ export const FINDS = {
   lifetimeMs: 60_000,
   /** Share of the buckets that hold a find at all. */
   chance: 0.9,
+} as const;
+
+export const RETURN = {
+  /**
+   * One accessory goes back per this window, so a held key cannot turn the
+   * wardrobe into a stream of points.
+   */
+  cooldownMs: 1_000,
 } as const;
 
 export const RENDER = {

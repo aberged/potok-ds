@@ -40,6 +40,21 @@ export type LiveFindMessage = {
   s: string;
 };
 
+/**
+ * A fish gave an accessory back to the stream: the whole room gets the find it
+ * made, at the anchor the sender picked.
+ */
+export type LiveReturnMessage = {
+  t: 'r';
+  r: string;
+  /** Index into `ACCESSORIES`. */
+  a: number;
+  /** Index into `WorldLayout.pickups`, where the find went back. */
+  n: number;
+  /** Name of the offer, so a take hides the same find on every client. */
+  i: string;
+};
+
 export type LiveSayMessage = {
   t: 'm';
   r: string;
@@ -53,6 +68,7 @@ export type LiveMsg =
   | LiveEmoteMessage
   | LiveDashMessage
   | LiveFindMessage
+  | LiveReturnMessage
   | LiveSayMessage;
 
 export type RemoteSnapshot = {
@@ -186,6 +202,24 @@ export function parseLiveMessage(value: unknown): LiveMsg | null {
       t: 'a',
       r: runId,
       s: value.s,
+    };
+  }
+
+  if (value.t === 'r') {
+    if (!finiteNumber(value.a) || !finiteNumber(value.n)) {
+      return null;
+    }
+
+    if (typeof value.i !== 'string' || value.i.length < 1 || value.i.length > 64) {
+      return null;
+    }
+
+    return {
+      t: 'r',
+      r: runId,
+      a: Math.round(clamp(value.a, 0, ACCESSORY.count - 1)),
+      n: Math.round(clamp(value.n, 0, 63)),
+      i: value.i,
     };
   }
 
