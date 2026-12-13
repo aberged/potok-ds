@@ -1276,6 +1276,9 @@ async function boot(): Promise<void> {
             : `Novi aksesoar: ${accessoryName(accessory)}`,
         );
       },
+      onHook: () => {
+        showToast(`Pecaroš te upecao! −${RULES.baitPenalty} · kloni se mamaca.`);
+      },
       onError: showToast,
     });
   } catch {

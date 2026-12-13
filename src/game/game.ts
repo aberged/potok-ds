@@ -1,5 +1,6 @@
-import { DASH, NET, PLAYER, RENDER, RETURN, RULES, WORLD } from './config';
+import { BAIT, DASH, NET, PLAYER, RENDER, RETURN, RULES, WORLD } from './config';
 import type { GameSound, SoundDetail } from './audio';
+import { baitHit, baitView, baitsAt, type BaitPhase, type BaitView } from './baits';
 import {
   COMBO_IDLE,
   comboActive,
@@ -96,6 +97,8 @@ export type GameOptions = {
   onSound?: (sound: GameSound, detail?: SoundDetail) => void;
   /** The fish swam into an accessory that was lying on the water. */
   onFind?: (accessory: number) => void;
+  /** The line of a fisherman took the fish; the score already paid for it. */
+  onHook?: () => void;
   onError: (message: string) => void;
 };
 
@@ -174,6 +177,19 @@ export class PotokGame {
   private lastEmoteAt = 0;
   private lastMessageAt = 0;
   private hudDirty = true;
+  /** Baits in the air or on the water this frame, as the schedule has them. */
+  private baits: BaitView[] = [];
+  /** The phase of each bait last frame, for the landing splash and sound. */
+  private readonly baitPhases = new Map<string, BaitPhase>();
+  /** Baits that already caught this fish, so one float cannot hook it twice. */
+  private readonly hookedBaits = new Set<string>();
+  private hookedUntil = 0;
+  private baitSafeUntil = 0;
+  /** Where the hook holds the fish, so the line can reel it to that bank. */
+  private hookedAt: { x: number; z: number } | null = null;
+  /** Which fisherman and float have the fish, for the reel animation. */
+  private hookedFisher = -1;
+  private hookedBaitId = '';
 
   constructor(options: GameOptions) {
     this.options = options;
@@ -214,6 +230,13 @@ export class PotokGame {
     this.lastEmoteAt = 0;
     this.lastMessageAt = 0;
     this.hudDirty = true;
+    this.hookedUntil = 0;
+    this.baitSafeUntil = 0;
+    this.hookedAt = null;
+    this.hookedFisher = -1;
+    this.hookedBaitId = '';
+    this.hookedBaits.clear();
+    this.baitPhases.clear();
 
     // The find schedule is wall-clock, so a new run re-reads it from scratch.
     this.find = null;
@@ -271,6 +294,15 @@ export class PotokGame {
     this.remote.clear();
     this.score = 0;
     this.combo = COMBO_IDLE;
+    if (this.hookedBaitId) {
+      this.scene.releaseBait(this.hookedFisher, this.hookedBaitId);
+      this.hookedBaitId = '';
+      this.hookedFisher = -1;
+    }
+    this.hookedUntil = 0;
+    this.baitSafeUntil = 0;
+    this.hookedAt = null;
+    this.hookedBaits.clear();
     this.find = null;
     this.findTaken.clear();
     this.clearReturned();
@@ -570,6 +602,12 @@ export class PotokGame {
     const delta = Math.min(Math.max((now - this.lastFrame) / 1000, 0), 0.1);
     this.lastFrame = now;
 
+    // The fishermen cast on the start screen too, so the schedule is read even
+    // while nobody plays; the hook itself only matters inside a run.
+    if (!this.paused) {
+      this.refreshBaits();
+    }
+
     if (this.running && !this.paused) {
       this.updateGame(delta, now);
     }
@@ -603,15 +641,25 @@ export class PotokGame {
     const desiredVz = direction.z * PLAYER.maxSpeed;
     const local = this.local;
 
+    // A float can take the fish before it paddles away this frame.
+    this.checkBaits(local, now);
+    const hooked = now < this.hookedUntil;
+
     // A held key or button asks again every frame, and the cooldown inside
-    // `tryDash` decides when that turns into a dash.
-    if (this.input.takeAction() || this.input.isActionHeld()) {
+    // `tryDash` decides when that turns into a dash. A fish on the hook cannot
+    // dash out of it.
+    if (!hooked && (this.input.takeAction() || this.input.isActionHeld())) {
       this.tryDash(direction, now);
     }
 
     const dashing = now < this.dashUntil;
 
-    if (Math.hypot(axes.x, axes.y) > 0.03) {
+    if (hooked) {
+      // The line holds the fish: it keeps no paddle speed of its own.
+      const damp = Math.exp(-PLAYER.drag * 3 * delta);
+      local.vx *= damp;
+      local.vz *= damp;
+    } else if (Math.hypot(axes.x, axes.y) > 0.03) {
       local.vx = moveToward(local.vx, desiredVx, PLAYER.acceleration * delta);
       local.vz = moveToward(local.vz, desiredVz, PLAYER.acceleration * delta);
     } else {
@@ -631,6 +679,15 @@ export class PotokGame {
       // A dash replaces the paddling for its moment; the stream still carries.
       driftX = this.dashX * DASH.speed + flow.x;
       driftZ = this.dashZ * DASH.speed + flow.z;
+    }
+    if (hooked) {
+      // The line hauls the fish toward the bank of the fisherman that took it;
+      // the stream is ignored for the moment, but rocks still stop it.
+      const bank = local.x >= 0 ? 1 : -1;
+      const baitZ = this.hookedAt?.z ?? local.z;
+      const pullZ = Math.max(-1, Math.min(1, (baitZ - local.z) * 0.3));
+      driftX = bank * BAIT.pullSpeed;
+      driftZ = pullZ * BAIT.pullSpeed;
     }
     const drift = Math.hypot(driftX, driftZ);
     // The stream never carries a fish faster than the drift limit; a dash may.
@@ -671,6 +728,15 @@ export class PotokGame {
     local.fish.setHeading(local.heading);
     local.fish.setScore(this.score);
     local.fish.update(now / 1000, speed);
+
+    // The float rides with the hooked fish and is reeled out when it is free.
+    if (hooked) {
+      this.scene.reelBait(this.hookedFisher, this.hookedBaitId, local.x, local.z);
+    } else if (this.hookedBaitId) {
+      this.scene.releaseBait(this.hookedFisher, this.hookedBaitId);
+      this.hookedBaitId = '';
+      this.hookedFisher = -1;
+    }
 
     this.scene.setFocus(local.x + driftX * 0.14, local.z + driftZ * 0.14);
 
@@ -765,6 +831,59 @@ export class PotokGame {
   }
 
   /**
+   * Reads the cast schedule of the world and hands it to the scene. The
+   * schedule is the same on every client, so a float that lands here lands
+   * there too; the splash and the quiet sound of it are local.
+   */
+  private refreshBaits(): void {
+    const wall = Date.now();
+    const views: BaitView[] = [];
+    for (const bait of baitsAt(this.scene.layout, wall)) {
+      const view = baitView(bait, wall);
+      if (view) {
+        views.push(view);
+      }
+    }
+
+    this.baits = views;
+    this.scene.setBaits(views);
+
+    const alive = new Set<string>();
+    for (const view of views) {
+      alive.add(view.id);
+      const previous = this.baitPhases.get(view.id);
+      if (previous === view.phase) {
+        continue;
+      }
+
+      this.baitPhases.set(view.id, view.phase);
+      if (view.phase !== 'float' || previous !== 'cast' || !this.running || this.paused) {
+        continue;
+      }
+
+      // A bait just hit the water: a splash, and a soft sound for fish nearby.
+      this.scene.spawnBurst(view.x, view.z, 0, 0x9fe8ff);
+      const local = this.local;
+      if (local && Math.hypot(local.x - view.x, local.z - view.z) < 26) {
+        this.options.onSound?.('bait');
+      }
+    }
+
+    // Only the casts still around have to be remembered: a long run would
+    // otherwise collect every window of the session.
+    for (const id of this.baitPhases.keys()) {
+      if (!alive.has(id)) {
+        this.baitPhases.delete(id);
+      }
+    }
+    for (const id of this.hookedBaits) {
+      if (!alive.has(id)) {
+        this.hookedBaits.delete(id);
+      }
+    }
+  }
+
+  /**
    * Picks up the find that is on the water right now. The schedule is the same
    * on every client, so the id in the message names the same offer for all.
    */
@@ -826,6 +945,51 @@ export class PotokGame {
         this.collectFind(returned.find);
       }
     }
+  }
+
+  /**
+   * The bait the fish is swimming into right now. One bait can take a fish
+   * once, and a fish that just came off the hook gets a moment of immunity.
+   */
+  private checkBaits(local: LocalFish, now: number): void {
+    if (!this.runId || now < this.baitSafeUntil || now < this.hookedUntil) {
+      return;
+    }
+
+    for (const view of this.baits) {
+      if (view.phase !== 'float' || this.hookedBaits.has(view.id)) {
+        continue;
+      }
+
+      if (baitHit(local.x, local.z, view)) {
+        this.getHooked(view, local, now);
+        return;
+      }
+    }
+  }
+
+  /**
+   * Pays for a bait: the score drops by `RULES.baitPenalty`, the chain breaks
+   * and the line reels the fish toward its bank for `BAIT.hookedMs`.
+   */
+  private getHooked(view: BaitView, local: LocalFish, now: number): void {
+    this.hookedBaits.add(view.id);
+    this.hookedUntil = now + BAIT.hookedMs;
+    this.baitSafeUntil = now + BAIT.hookedMs + BAIT.immunityMs;
+    this.hookedAt = { x: view.x, z: view.z };
+    this.hookedFisher = view.fisher;
+    this.hookedBaitId = view.id;
+    this.scene.reelBait(view.fisher, view.id, local.x, local.z);
+    this.combo = COMBO_IDLE;
+    this.score = Math.max(0, this.score - RULES.baitPenalty);
+    local.fish.setScore(this.score);
+    local.fish.setHooked(now / 1000, BAIT.hookedMs);
+    this.scene.spawnBurst(local.x, local.z, 0, 0xffb27a);
+    this.options.onSound?.('hook');
+    this.options.onHook?.();
+    this.options.onScore(this.score, this.runId);
+    this.hudDirty = true;
+    this.sendState();
   }
 
   /** Forgets a returned find once it was taken or has run out. */

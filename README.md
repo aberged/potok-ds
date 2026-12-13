@@ -23,7 +23,7 @@ npm run check:e2e  # tsc za e2e fajlove
 npm run build      # tsc + Vite → dist/potok-build.html
 ```
 
-Playwright lokalno vozi instalirani Chrome (`channel`), pa ne skida svoj browser; na CI-ju bi trebalo `npx playwright install chromium`. E2E proverava DOM posledice igre (ulazak, canvas postoji, HUD, izbor boje i čuvanje, brojanje aksesoara i vraćanje uz cooldown, dve kartice u istoj sobi, ponavljanje trzaja dok je Space ili dugme držano, polje za poruku, mobilni raspored), dok vremenski zavisne stvari (nalazi, interpolacija) ostaju u Vitest-u.
+Playwright lokalno vozi instalirani Chrome (`channel`), pa ne skida svoj browser; na CI-ju bi trebalo `npx playwright install chromium`. E2E proverava DOM posledice igre (ulazak, canvas postoji, HUD, izbor boje i čuvanje, brojanje aksesoara i vraćanje uz cooldown, dve kartice u istoj sobi, ponavljanje trzaja dok je Space ili dugme držano, polje za poruku, mobilni raspored), dok vremenski zavisne stvari (nalazi, mamci, interpolacija) ostaju u Vitest-u.
 
 Za dve osobe u dev-u otvori dve kartice:
 
@@ -65,6 +65,7 @@ Build je jedan samostalan HTML fajl. Three.js, CSS i aplikacioni kod su ugnježd
 - Obična kap vredi 1, zlatna 5. Kad se uzme, kap nestaje i vraća se posle 6 s (zlatna posle 12 s) na drugo slobodno mesto u toku, da se nijedno mesto ne kampuje.
 - Kapi uzete u nizu (do 2,6 s između njih) grade combo: svake tri kapi množitelj raste za jedan, do ×5; pauza ga vraća na ×1. Isto važi i za zlatne kapi.
 - Tok teče nizvodno i najjači je u sredini kanala. Tri vira vrte ribu u krug, dva brzaka je nose nizvodno, a lokvani uz obalu usporavaju.
+- Šest pecaroša stoji na obalama i u svakom prozoru od 11 s neko od njih baca mamac. Plutača leti 0,9 s i stoji na vodi 6 s; pecaroš zabacuje 4–18 jedinica od sebe, pa mamac može da padne i dublje ka sredini, ne samo uz obalu. Ko je dotakne, gubi 3 poena (nikad ispod nule), combo se resetuje, a najlon ga 1,4 s vuče ka obali — plovak prati ribu — i onda se izvuče do štapa. Posle toga riba ima 2 s da se skloni; jedan mamac vata ribu samo jednom, a raspored je isti za sve u grupi.
 - Kamenje je čvrsto; ribice se međusobno ne sudaraju.
 - Obala i kamenje zaustavljaju ribu, ali se uz njih klizi — brzina se gubi samo na osi u koju riba vesla, pa je struja ne može prikovati uz obalu.
 - Trzaj traje 170 ms, ima cooldown 1,2 s i sabira se sa strujom, pa nizvodno nosi dalje nego uzvodno. Držanje `Space`-a ili dugmeta ponavlja trzaj na svakih 1,2 s.
@@ -85,6 +86,7 @@ Build je jedan samostalan HTML fajl. Three.js, CSS i aplikacioni kod su ugnježd
 - **Nalazi:** `src/game/finds.ts` deli vreme na dvominutne buckete i iz seed-a grupe računa da li u bucketu ima aksesoara, kog i na kom sidru; nalaz se pojavi u 90 % bucketa i stoji 60 s. Zato svi u grupi vide isti nalaz u isto vreme, bez servera, a satni pomak od par sekundi samo pomera trenutak pojave. Pošto sidro može biti bilo gde u areni, HUD čip (`find` u `HudState`) nosi ime aksesoara, strelicu i razdaljinu do njega, a smer računa `src/game/compass.ts` iz fiksne ortografske kamere. Vraćeni nalaz ide u drugi slot iste scene (`showFind('schedule' | 'returned', ...)`) i traje koliko i raspoređeni, a HUD pokazuje bliži od dva.
 - **Izgled:** `src/game/looks.ts` drži paletu, garderobu i zapis `{v:1, kind:"look", playerId, color, owned, found, spent, worn, at}`. `found` i `spent` su brojači komada po vrsti i oba samo rastu, pa je broj u garderobi `found - spent` i vraćanje preživi spajanje sa starijim zapisom; `owned` je izvedena lista vrsta sa bar jednim komadom. Stariji zapis bez brojača čita se kao po jedan komad svake vrste, a `mergeWardrobe` uzima veći broj po vrsti. Zapis se čita kao najnoviji za tog igrača (`orderBy: 'at'`, `limit: 1`), a upisuje se kad se izgled promeni (debounce 1,5 s) i pri izlasku; `localStorage` je brža kopija istog zapisa.
 - **Combo:** lanac kapi drži `src/game/combo.ts` (prozor, množitelj, reset), pa se skor i HUD računaju iz istog pravila koje test pokriva.
+- **Pecaroši i mamci:** `src/game/baits.ts` računa iz seed-a i zidnog sata koji pecaroš baca u kom prozoru od 11 s, gde plutača pada (4–18 jedinica od pecaroša, van kamenja) i koliko leti; isti raspored hrani i scenu i proveru pogotka. `game.ts` ga čita svakog frejma, crta prskanje na sletanju, a upecavanje skida 3 poena, resetuje combo i vuče ribu ka obali (`fish.ts` je pritom crvena); plovak prati ribu dok je na udici, a posle se izvuče do štapa. Scena iz layouta gradi štap, najlon i plovak.
 - **Poruke:** `src/game/messages.ts` čisti tekst (kontrolni znaci, razmaci, 128 karaktera po kodnim tačkama) i drži cooldown; polje u HUD-u, protokol i balon iznad ribe koriste istu funkciju. Balon se crta u teksturu po poruci (`fish.ts`) i stoji 5 s, a `isTypingTarget` u `src/game/input.ts` gasi tastaturu arene dok je polje u fokusu.
 - **Zvuk:** `src/game/audio.ts` pravi sve tonove Web Audio oscilatorima i šumom; nema audio asseta, a `AudioContext` se otvara tek iz gesta.
 - **Hall of fame:** group data values (`v: 1`, `kind: "hiscore"`). Server `data` polje sortira kao tekst, pa se najbolji rezultat po igraču računa numerički na klijentu, iz do 3 strane po 200 vrednosti (`dedupeHall`). Upis ide jednom po sesiji i po boljem skoru — na skrivanje stranice i na izlazak; tokom igre se najviše jednom u sekundi čuva pending zapis u `localStorage`, a sledeće otvaranje ga flush-uje ako upis nije stigao.
@@ -96,7 +98,7 @@ Build je jedan samostalan HTML fajl. Three.js, CSS i aplikacioni kod su ugnježd
 |---|---|
 | `index.html` | HTML školjka, start ekran, HUD, paleta emocija, polje za poruku, joystick i dugmad za trzaj i vraćanje |
 | `src/main.ts` | Potok bootstrap, join/leave, UI, zvuk i hall of fame tok |
-| `src/game/` | Scena, ribice, svet, kapi, struja, combo, emocije, poruke, zvuk, izgled i brojanje aksesoara, aksesoari i nalazi, pokazivač do nalaza, input, protokol, rang lista i hall of fame logika |
+| `src/game/` | Scena, ribice, svet, pecaroši i mamci, kapi, struja, combo, emocije, poruke, zvuk, izgled i brojanje aksesoara, aksesoari i nalazi, pokazivač do nalaza, input, protokol, rang lista i hall of fame logika |
 | `e2e/` | Playwright testovi: smoke, izgled, soba, poruke, trzaj na držanje, vraćanje aksesoara i mobilni raspored |
 | `playwright.config.ts` | E2E konfiguracija (dev server na :4173, sistemski Chrome lokalno) |
 | `src/potok.ts` | Tipovi Potok API-ja (iz šablona, ne menjati) |
@@ -109,6 +111,7 @@ Build je jedan samostalan HTML fajl. Three.js, CSS i aplikacioni kod su ugnježd
 - Kap je lokalna za svakog klijenta: dve ribice mogu uzeti istu kap, a kap koja se vrati izabere slobodno sidro nezavisno na svakom klijentu, pa ista kap vremenom može stajati na različitim mestima kod dve ribice. Skorovi se zato mogu razlikovati od onoga što drugi vide.
 - Trzaj druge ribice stiže kao jedna poruka sa smerom, pa se prskanje crta na zadnjoj poznatoj poziciji te ribe, a ne tačno tamo gde je u tom trenutku.
 - Nalazi se računaju iz sata uređaja: satni pomak između igrača pomera trenutak pojave za par sekundi, a dve ribe mogu uzeti isti nalaz (kao i kap) — svako dobija svoj, bez poena. Isti raspored hrani i HUD pokazivač, pa pogrešan sat pomera i njega; strelica nikad ne pokaže nalaz kog nema. Vraćeni nalaz se isto računa iz lokalnog sata, pa njegov ring može da se razlikuje za par sekundi od onoga što drugi vide.
+- Pecaroši se, kao i nalazi, računaju iz sata uređaja: satni pomak pomera trenutak bacanja za par sekundi. Upecavanje je lokalno kao i uzimanje kapi — svi vide istu plutaču, ali tuđu kaznu ne vide.
 - Garderoba je klijentska kao i skor: vraćanje daje 15 poena bez potvrde servera, a ko je vratio nalaz ne može da ga uzme u istoj sesiji — u drugoj sesiji (drugi tab, posle izlaska) ništa ne pamti ko je šta vratio.
 - Zapis izgleda je group data value i vidljiv je članovima grupe; pošto se vrednosti samo dodaju, svaka promena ostavlja zapis, pa se upisuje uz debounce i samo kad se izgled stvarno promeni.
 - Zvuk traži gest: bez klika ili pritiska na tastaturu `AudioContext` ostaje zatvoren i igra je tiha. Mute se pamti samo kada `localStorage` postoji.

@@ -54,6 +54,20 @@ export type WorldLeaf = {
 };
 
 /**
+ * A fisherman on the bank. The seed decides where each one stands, so every
+ * member of the room sees the same rods over the same water.
+ */
+export type WorldFisher = {
+  id: number;
+  /** `-1` left bank, `1` right bank. */
+  side: -1 | 1;
+  x: number;
+  z: number;
+  /** Offsets the idle sway of the rod. */
+  phase: number;
+};
+
+/**
  * A piece of moving water: a whirl circles its centre, a rapid pushes
  * downstream (`+z`, the way the leaves drift). Both fade out at `radius`.
  */
@@ -75,6 +89,7 @@ export type WorldLayout = {
   bankRocks: BankRock[];
   lilies: WorldLily[];
   leaves: WorldLeaf[];
+  fishers: WorldFisher[];
   spawnPoints: { x: number; z: number }[];
 };
 
@@ -84,6 +99,7 @@ const GOLDEN_PICKUPS = 6;
 const WHIRL_COUNT = 3;
 const RAPID_COUNT = 2;
 const SPAWN_COUNT = 12;
+const FISHER_COUNT = 6;
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
@@ -93,6 +109,21 @@ function distanceSquared(ax: number, az: number, bx: number, bz: number): number
   const dx = ax - bx;
   const dz = az - bz;
   return dx * dx + dz * dz;
+}
+
+/** Bank scenery keeps clear of a fisherman, so nobody stands inside a tree. */
+function nearFisher(
+  x: number,
+  z: number,
+  fishers: readonly WorldFisher[],
+  clearance: number,
+): boolean {
+  for (const fisher of fishers) {
+    if (distanceSquared(x, z, fisher.x, fisher.z) < clearance * clearance) {
+      return true;
+    }
+  }
+  return false;
 }
 
 export function generateWorld(seed: number): WorldLayout {
@@ -229,12 +260,35 @@ export function generateWorld(seed: number): WorldLayout {
     });
   }
 
+  const fishers: WorldFisher[] = [];
+  const fishersPerSide = FISHER_COUNT / 2;
+  for (let index = 0; index < FISHER_COUNT; index += 1) {
+    const side = index % 2 === 0 ? -1 : 1;
+    const slot = Math.floor(index / 2);
+    const z =
+      -WORLD.playZ + ((slot + 0.5) * (WORLD.playZ * 2)) / fishersPerSide + range(rng, -4, 4);
+    fishers.push({
+      id: index,
+      side,
+      // On the sand, just past the lip of the bank, facing the water.
+      x: side * (WORLD.waterWidth / 2 + 3.2),
+      z: clamp(z, -WORLD.playZ + 5, WORLD.playZ - 5),
+      phase: range(rng, 0, Math.PI * 2),
+    });
+  }
+
   const trees: WorldTree[] = [];
   for (let index = 0; index < 28; index += 1) {
     const side = index % 2 === 0 ? -1 : 1;
+    const x = side * range(rng, WORLD.waterWidth / 2 + 3.5, WORLD.waterWidth / 2 + 11);
+    const z = range(rng, -WORLD.playZ - 2, WORLD.playZ + 2);
+    if (nearFisher(x, z, fishers, 2.8)) {
+      continue;
+    }
+
     trees.push({
-      x: side * range(rng, WORLD.waterWidth / 2 + 3.5, WORLD.waterWidth / 2 + 11),
-      z: range(rng, -WORLD.playZ - 2, WORLD.playZ + 2),
+      x,
+      z,
       scale: range(rng, 0.75, 1.7),
       rotation: range(rng, 0, Math.PI * 2),
       pine: rng() < 0.55,
@@ -244,9 +298,15 @@ export function generateWorld(seed: number): WorldLayout {
   const bankRocks: BankRock[] = [];
   for (let index = 0; index < 52; index += 1) {
     const side = index % 2 === 0 ? -1 : 1;
+    const x = side * range(rng, WORLD.waterWidth / 2 - 0.2, WORLD.waterWidth / 2 + 1.8);
+    const z = range(rng, -WORLD.playZ - 3, WORLD.playZ + 3);
+    if (nearFisher(x, z, fishers, 2.2)) {
+      continue;
+    }
+
     bankRocks.push({
-      x: side * range(rng, WORLD.waterWidth / 2 - 0.2, WORLD.waterWidth / 2 + 1.8),
-      z: range(rng, -WORLD.playZ - 3, WORLD.playZ + 3),
+      x,
+      z,
       scale: range(rng, 0.35, 1.15),
       rotation: range(rng, 0, Math.PI * 2),
     });
@@ -276,7 +336,7 @@ export function generateWorld(seed: number): WorldLayout {
     });
   }
 
-  return { seed, rocks, pickups, currents, trees, bankRocks, lilies, leaves, spawnPoints };
+  return { seed, rocks, pickups, currents, trees, bankRocks, lilies, leaves, fishers, spawnPoints };
 }
 
 export function findSpawn(layout: WorldLayout, playerId: number): { x: number; z: number } {

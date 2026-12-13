@@ -67,6 +67,19 @@ describe('generateWorld', () => {
       expect(Math.abs(zone.z)).toBeLessThan(WORLD.playZ);
     }
   });
+
+  it('puts six fishermen on the two banks, clear of the water', () => {
+    expect(layout.fishers).toHaveLength(6);
+    expect(layout.fishers.filter((fisher) => fisher.side === -1)).toHaveLength(3);
+    expect(layout.fishers.filter((fisher) => fisher.side === 1)).toHaveLength(3);
+
+    for (const fisher of layout.fishers) {
+      expect(Math.abs(fisher.x)).toBeGreaterThan(WORLD.waterWidth / 2);
+      expect(Math.abs(fisher.x)).toBeLessThan(WORLD.waterWidth / 2 + 10);
+      expect(Math.abs(fisher.z)).toBeLessThanOrEqual(WORLD.playZ);
+      expect(Math.sign(fisher.x)).toBe(fisher.side);
+    }
+  });
 });
 
 describe('resolvePosition', () => {

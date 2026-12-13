@@ -55,6 +55,8 @@ export const RULES = {
   lilySlow: 0.62,
   /** What giving one accessory back to the stream pays, flat and without combo. */
   returnScore: 15,
+  /** What a bait takes from the score; the score never drops below zero. */
+  baitPenalty: 3,
 } as const;
 
 export const NET = {
@@ -136,6 +138,30 @@ export const RETURN = {
    * wardrobe into a stream of points.
    */
   cooldownMs: 1_000,
+} as const;
+
+export const BAIT = {
+  /** One cast per fisherman per this window; not every window lands a bait. */
+  windowMs: 11_000,
+  /** Share of the windows that hold a cast at all. */
+  chance: 0.6,
+  /** How long the bait flies from the rod to the water. */
+  castMs: 900,
+  /** How long the float stays on the water. */
+  floatMs: 6_000,
+  /** A fish closer than this to a floating bait is hooked. */
+  hitRadius: 1.55,
+  /** A hooked fish cannot paddle for this long while the line reels it in. */
+  hookedMs: 1_400,
+  /** Speed the line drags a hooked fish toward its bank. */
+  pullSpeed: 4.2,
+  /** A fish that just came off the hook cannot be hooked again at once. */
+  immunityMs: 2_000,
+  /** Where a float lands, measured from the fisherman toward the water. */
+  minReach: 4,
+  maxReach: 18,
+  /** How far along the bank a cast may land from the fisherman. */
+  spreadZ: 8,
 } as const;
 
 export const RENDER = {

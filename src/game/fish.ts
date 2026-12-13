@@ -470,6 +470,10 @@ export class PlayerFish {
   private currentLook: FishLook = { color: 0, accessory: -1 };
   private currentName: string;
   private currentScore = -1;
+  /** Seconds until the fish is off the hook; `-Infinity` before the first one. */
+  private hookedUntil = Number.NEGATIVE_INFINITY;
+  /** Whether the red flash is still painted, so the colour is restored once. */
+  private hooked = false;
 
   constructor(profileId: number, username: string, local: boolean, look?: FishLook) {
     this.group = new THREE.Group();
@@ -730,10 +734,34 @@ export class PlayerFish {
     this.emoteMaterial.opacity = 0;
   }
 
+  /**
+   * The line took the fish: it thrashes and glows red until the hook is shaken
+   * off. The body colour is painted back on the first frame after that.
+   */
+  setHooked(nowSeconds: number, durationMs: number): void {
+    this.hookedUntil = nowSeconds + Math.max(0, durationMs) / 1000;
+    this.hooked = true;
+  }
+
   update(time: number, speed: number): void {
     const bob = Math.sin(time * 2.2 + this.phase) * 0.06;
     this.visual.position.y = bob;
-    this.visual.rotation.z = Math.sin(time * 1.7 + this.phase) * 0.035;
+
+    if (time < this.hookedUntil) {
+      const pulse = 0.25 + Math.abs(Math.sin(time * 9 + this.phase)) * 0.55;
+      this.visual.rotation.z = Math.sin(time * 21 + this.phase) * 0.16;
+      this.visual.rotation.y = Math.sin(time * 26 + this.phase) * 0.24;
+      this.bodyMaterial.emissive.setHex(0xff3b2f).multiplyScalar(pulse);
+    } else {
+      this.visual.rotation.z = Math.sin(time * 1.7 + this.phase) * 0.035;
+      this.visual.rotation.y = 0;
+      // The colour is painted back once, when the hook lets go.
+      if (this.hooked) {
+        this.hooked = false;
+        this.paint();
+      }
+    }
+
     const wag = 0.15 + Math.min(speed / 14, 0.23);
     this.tail.rotation.y = Math.sin(time * (3.1 + speed * 1.55) + this.phase) * wag;
     this.label.position.y = 2.2 + (this.visual.scale.x - 1.12) * 1.05 + bob * 0.45;

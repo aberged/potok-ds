@@ -2,7 +2,15 @@
 // the build stays a single file with no audio assets. Nothing is created until
 // `unlock()` runs inside a user gesture, which is what autoplay rules require.
 
-export type GameSound = 'pickup' | 'golden' | 'dash' | 'emote' | 'find' | 'return';
+export type GameSound =
+  | 'pickup'
+  | 'golden'
+  | 'dash'
+  | 'emote'
+  | 'find'
+  | 'return'
+  | 'bait'
+  | 'hook';
 
 export type SoundDetail = {
   /** Drops in the current chain; the tone climbs with it. */
@@ -120,6 +128,16 @@ export class ArenaAudio {
         this.playBlip(context, master, 620, 0.13);
         this.playBlip(context, master, 410, 0.11, 0.08);
         break;
+      // A bait lands: a short, soft splash.
+      case 'bait':
+        this.playSplash(context, master);
+        break;
+      // The hook takes the fish: the reel drops and the line pulls.
+      case 'hook':
+        this.playBlip(context, master, 300, 0.14);
+        this.playBlip(context, master, 190, 0.12, 0.08);
+        this.playSplash(context, master, 0.6);
+        break;
     }
   }
 
@@ -171,6 +189,30 @@ export class ArenaAudio {
     const gain = context.createGain();
     gain.gain.setValueAtTime(0.0001, at);
     gain.gain.exponentialRampToValueAtTime(0.13, at + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, at + duration);
+
+    source.connect(filter);
+    filter.connect(gain);
+    gain.connect(out);
+    source.start(at);
+  }
+
+  /** A bait hitting the water: filtered noise that falls in pitch. */
+  private playSplash(context: AudioContext, out: GainNode, scale = 1): void {
+    const duration = 0.2;
+    const at = context.currentTime;
+    const source = context.createBufferSource();
+    source.buffer = this.noiseBuffer(context, duration);
+
+    const filter = context.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.Q.value = 1.1;
+    filter.frequency.setValueAtTime(1_400, at);
+    filter.frequency.exponentialRampToValueAtTime(520, at + duration);
+
+    const gain = context.createGain();
+    gain.gain.setValueAtTime(0.0001, at);
+    gain.gain.exponentialRampToValueAtTime(0.09 * scale, at + 0.02);
     gain.gain.exponentialRampToValueAtTime(0.0001, at + duration);
 
     source.connect(filter);

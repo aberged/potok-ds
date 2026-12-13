@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { FINDS, WORLD } from './config';
+import type { BaitView } from './baits';
 import { createAccessoryMesh, PlayerFish } from './fish';
 import { generateWorld, type WorldLayout } from './world';
 
@@ -42,6 +43,32 @@ type BurstVisual = {
   startedAt: number;
 };
 
+/** A fisherman on the bank: body, rod, and the line that follows the bait. */
+type FisherVisual = {
+  id: number;
+  rod: THREE.Group;
+  rodTip: THREE.Object3D;
+  /** The line lives in world space, so its two ends can be set apart. */
+  line: THREE.Line;
+  linePositions: Float32Array;
+  bobber: THREE.Group;
+  bobberHalo: THREE.Sprite;
+  ripple: THREE.Mesh;
+  /** Offsets the idle sway of the rod. */
+  phase: number;
+  /** The bait being drawn, or `null` between two casts. */
+  bait: BaitView | null;
+  /** The float a hook is dragging with the fish, or `null` between catches. */
+  hook: { baitId: string; x: number; z: number } | null;
+  /** A float being reeled back to the rod after a catch. */
+  reel: { baitId: string; x: number; z: number; until: number } | null;
+  /** Bait pulled out of the water; hidden for the rest of its scheduled life. */
+  reeledBaitId: string | null;
+  /** Rod pitch now and where it is heading, in radians. */
+  angle: number;
+  targetAngle: number;
+};
+
 /**
  * The two offers that can lie on the water at once: the one the schedule of the
  * world picked and the one a fish made by giving an accessory back.
@@ -66,6 +93,9 @@ const cameraFollow = 5.2;
 
 /** How long a drop takes to grow back into place after it respawns. */
 const PICKUP_GROW_SECONDS = 0.28;
+
+/** How long the float takes to come out of the water after a catch. */
+const REEL_SECONDS = 0.55;
 
 /** How long a dash leaves its mark on the water. */
 const BURST_SECONDS = 0.55;
@@ -196,9 +226,13 @@ export class PotokScene {
   private readonly leaves: LeafVisual[] = [];
   private readonly flowVisuals: FlowVisual[] = [];
   private readonly bursts: BurstVisual[] = [];
+  private readonly fishers: FisherVisual[] = [];
   private nextBurst = 0;
   /** Both offers on the water, each with its own ring and halo. */
   private readonly finds = new Map<FindSlot, FindVisual>();
+  /** Scratch vectors for the rods and their lines, so a frame allocates none. */
+  private readonly rodTipWorld = new THREE.Vector3();
+  private readonly baitWorld = new THREE.Vector3();
   /** Materials whose foam texture scrolls; `speed` is in UV a second. */
   private readonly flowMaterials: { material: THREE.MeshBasicMaterial; speed: number }[] = [];
   private readonly foamMaterials: THREE.MeshBasicMaterial[] = [];
@@ -265,6 +299,7 @@ export class PotokScene {
     this.buildBanks();
     this.buildRocks();
     this.buildTrees();
+    this.buildFishers();
     this.buildLilies();
     this.buildLeaves();
     this.buildCurrents();
@@ -424,6 +459,73 @@ export class PotokScene {
     this.paused = paused;
   }
 
+  /** Places the floats of the current casts and points the rods at them. */
+  setBaits(views: readonly BaitView[]): void {
+    const byFisher = new Map(views.map((view) => [view.fisher, view]));
+
+    this.fishers.forEach((visual, index) => {
+      const fisher = this.layout.fishers[index];
+      const view = fisher ? byFisher.get(fisher.id) ?? null : null;
+      visual.bait = view;
+
+      // A float that was already reeled in stays hidden, so its rod does not
+      // keep pointing at the water.
+      if (view && view.id !== visual.reeledBaitId) {
+        visual.targetAngle = view.phase === 'cast' ? -0.55 + view.flight * 0.95 : 0.18;
+      } else {
+        visual.targetAngle = -0.55;
+      }
+    });
+  }
+
+  /**
+   * The hook took a fish: the float rides with it, so the line shortens as the
+   * line hauls the fish toward the bank. Called every frame of the catch.
+   */
+  reelBait(fisher: number, baitId: string, x: number, z: number): void {
+    const visual = this.findFisher(fisher);
+    if (!visual) {
+      return;
+    }
+
+    visual.hook = { baitId, x, z };
+    visual.reel = null;
+    visual.targetAngle = 0.7;
+  }
+
+  /**
+   * The fish is off the hook: the float leaves the water on a short reel back
+   * to the rod, then stays hidden until the schedule has used up that bait.
+   */
+  releaseBait(fisher: number, baitId: string): void {
+    const visual = this.findFisher(fisher);
+    if (!visual) {
+      return;
+    }
+
+    if (visual.hook && visual.hook.baitId === baitId) {
+      visual.reel = {
+        baitId,
+        x: visual.hook.x,
+        z: visual.hook.z,
+        until: this.sceneNow() + REEL_SECONDS,
+      };
+    }
+
+    visual.hook = null;
+    visual.reeledBaitId = baitId;
+    visual.targetAngle = -0.55;
+  }
+
+  /** Scene time in seconds, so a float can finish its reel before the next frame. */
+  private sceneNow(): number {
+    return Number.isFinite(this.lastTime) ? this.lastTime : performance.now() / 1000;
+  }
+
+  private findFisher(id: number): FisherVisual | undefined {
+    return this.fishers.find((visual) => visual.id === id);
+  }
+
   update(dt: number, time: number): void {
     if (this.paused) {
       return;
@@ -525,6 +627,86 @@ export class PotokScene {
           Math.sin(angle) * spread * 0.55,
         );
         bubble.scale.setScalar(1 - age * 0.65);
+      }
+    }
+
+    // The rods, the lines and the floats that follow the cast schedule. The
+    // scene only draws them; the schedule itself lives in `baits.ts`.
+    for (const fisher of this.fishers) {
+      fisher.angle += (fisher.targetAngle - fisher.angle) * (1 - Math.exp(-12 * dt));
+      const shownBait =
+        fisher.bait && fisher.bait.id !== fisher.reeledBaitId ? fisher.bait : null;
+      const sway =
+        fisher.hook || fisher.reel || shownBait ? 0 : Math.sin(time * 0.8 + fisher.phase) * 0.05;
+      fisher.rod.rotation.x = fisher.angle + sway;
+
+      let x = 0;
+      let y = 0;
+      let z = 0;
+      let ripple = false;
+
+      if (fisher.hook) {
+        // The hook drags the float with the fish, toward the bank.
+        x = fisher.hook.x;
+        y = 0.24 + Math.sin(time * 14 + fisher.phase) * 0.05;
+        z = fisher.hook.z;
+      } else if (fisher.reel) {
+        // The line comes out of the water: the float runs up to the rod.
+        const started = fisher.reel.until - REEL_SECONDS;
+        const age = Math.min(1, Math.max(0, (time - started) / REEL_SECONDS));
+        if (age >= 1) {
+          fisher.reel = null;
+          fisher.bobber.visible = false;
+          fisher.line.visible = false;
+          continue;
+        }
+
+        fisher.rodTip.getWorldPosition(this.rodTipWorld);
+        const eased = age * age * (3 - 2 * age);
+        x = fisher.reel.x + (this.rodTipWorld.x - fisher.reel.x) * eased;
+        y = 0.2 + (this.rodTipWorld.y - 0.2) * eased + Math.sin(age * Math.PI) * 0.6;
+        z = fisher.reel.z + (this.rodTipWorld.z - fisher.reel.z) * eased;
+      } else if (shownBait) {
+        fisher.rodTip.getWorldPosition(this.rodTipWorld);
+        ripple = shownBait.phase === 'float';
+
+        if (shownBait.phase === 'cast') {
+          // The float rides a simple arc from the rod tip to the water.
+          const eased = shownBait.flight * shownBait.flight * (3 - 2 * shownBait.flight);
+          const arc = Math.sin(shownBait.flight * Math.PI) * 1.4;
+          x = this.rodTipWorld.x + (shownBait.x - this.rodTipWorld.x) * eased;
+          y = 0.22 + (this.rodTipWorld.y - 0.22) * (1 - eased) + arc;
+          z = this.rodTipWorld.z + (shownBait.z - this.rodTipWorld.z) * eased;
+        } else {
+          x = shownBait.x + Math.sin(time * 1.3 + fisher.phase) * 0.06;
+          y = 0.2 + Math.sin(time * 2.2 + fisher.phase) * 0.05;
+          z = shownBait.z + Math.cos(time * 1.1 + fisher.phase) * 0.06;
+        }
+      } else {
+        fisher.bobber.visible = false;
+        fisher.line.visible = false;
+        continue;
+      }
+
+      fisher.rodTip.getWorldPosition(this.rodTipWorld);
+      fisher.bobber.visible = true;
+      fisher.line.visible = true;
+      this.baitWorld.set(x, y, z);
+      fisher.bobber.position.copy(this.baitWorld);
+      fisher.ripple.visible = ripple;
+      fisher.ripple.scale.setScalar(1 + Math.sin(time * 2.6 + fisher.phase) * 0.14);
+      fisher.bobberHalo.scale.setScalar(0.8 + Math.sin(time * 3.4 + fisher.phase) * 0.08);
+
+      const positions = fisher.linePositions;
+      positions[0] = this.rodTipWorld.x;
+      positions[1] = this.rodTipWorld.y;
+      positions[2] = this.rodTipWorld.z;
+      positions[3] = this.baitWorld.x;
+      positions[4] = this.baitWorld.y;
+      positions[5] = this.baitWorld.z;
+      const attribute = fisher.line.geometry.getAttribute('position');
+      if (attribute instanceof THREE.BufferAttribute) {
+        attribute.needsUpdate = true;
       }
     }
 
@@ -703,6 +885,146 @@ export class PotokScene {
       }
 
       this.scene.add(group);
+    }
+  }
+
+  private buildFishers(): void {
+    const legsGeometry = new THREE.BoxGeometry(0.62, 0.5, 0.34);
+    const bodyGeometry = new THREE.CylinderGeometry(0.34, 0.44, 1.15, 7);
+    const headGeometry = new THREE.SphereGeometry(0.28, 8, 6);
+    const hatBrimGeometry = new THREE.CylinderGeometry(0.5, 0.55, 0.09, 9);
+    const hatCrownGeometry = new THREE.CylinderGeometry(0.24, 0.3, 0.28, 8);
+    const rodGeometry = new THREE.CylinderGeometry(0.035, 0.02, 3.8, 5);
+    const bobberGeometry = new THREE.SphereGeometry(0.14, 7, 6);
+    const rippleGeometry = new THREE.RingGeometry(0.3, 0.46, 18);
+
+    const skinMaterial = new THREE.MeshStandardMaterial({ color: 0xd6a073, roughness: 0.85 });
+    const trouserMaterial = new THREE.MeshStandardMaterial({ color: 0x3f4a5a, roughness: 0.95 });
+    const rodMaterial = new THREE.MeshStandardMaterial({ color: 0x5b3a21, roughness: 0.9 });
+    const hatMaterial = new THREE.MeshStandardMaterial({ color: 0xd8b25e, roughness: 0.9 });
+    const bobberMaterial = new THREE.MeshStandardMaterial({
+      color: 0xff6b4a,
+      emissive: 0xff3a1f,
+      emissiveIntensity: 0.75,
+      roughness: 0.4,
+    });
+    const lineMaterial = new THREE.LineBasicMaterial({
+      color: 0xdff8ff,
+      transparent: true,
+      opacity: 0.5,
+    });
+    const rippleMaterial = new THREE.MeshBasicMaterial({
+      color: 0xc9fff8,
+      transparent: true,
+      opacity: 0.32,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const halo = makeHaloTexture();
+    const shirtMaterials = [
+      new THREE.MeshStandardMaterial({ color: 0x3d5a80, roughness: 0.9 }),
+      new THREE.MeshStandardMaterial({ color: 0x7c4b32, roughness: 0.9 }),
+      new THREE.MeshStandardMaterial({ color: 0x4f7a5a, roughness: 0.9 }),
+    ] as const;
+
+    for (const fisher of this.layout.fishers) {
+      const shirt = shirtMaterials[fisher.id % shirtMaterials.length] ?? shirtMaterials[0];
+      const group = new THREE.Group();
+      group.position.set(fisher.x, 0.3, fisher.z);
+      // Local +z looks at the water, whatever bank the fisherman stands on.
+      group.rotation.y = fisher.side === 1 ? -Math.PI / 2 : Math.PI / 2;
+
+      const legs = new THREE.Mesh(legsGeometry, trouserMaterial);
+      legs.position.y = 0.25;
+      group.add(legs);
+
+      const body = new THREE.Mesh(bodyGeometry, shirt);
+      body.position.y = 1.05;
+      group.add(body);
+
+      const head = new THREE.Mesh(headGeometry, skinMaterial);
+      head.position.y = 1.8;
+      group.add(head);
+
+      const brim = new THREE.Mesh(hatBrimGeometry, hatMaterial);
+      brim.position.y = 2.02;
+      group.add(brim);
+
+      const crown = new THREE.Mesh(hatCrownGeometry, hatMaterial);
+      crown.position.y = 2.16;
+      group.add(crown);
+
+      // The arm holds the rod, which pivots at the hand rather than at the body.
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, 0.8), skinMaterial);
+      arm.position.set(0.3, 1.35, 0.3);
+      group.add(arm);
+
+      const rod = new THREE.Group();
+      rod.position.set(0.34, 1.48, 0.35);
+      const stick = new THREE.Mesh(rodGeometry, rodMaterial);
+      stick.rotation.x = Math.PI / 2;
+      stick.position.z = 1.9;
+      rod.add(stick);
+
+      const rodTip = new THREE.Object3D();
+      rodTip.position.set(0, 0, 3.85);
+      rod.add(rodTip);
+
+      group.add(rod);
+      this.scene.add(group);
+
+      // The line and the float are drawn in world space, so their ends can sit
+      // apart: one on the rod tip, the other on the water.
+      const linePositions = new Float32Array(6);
+      const lineGeometry = new THREE.BufferGeometry();
+      lineGeometry.setAttribute('position', new THREE.BufferAttribute(linePositions, 3));
+      const line = new THREE.Line(lineGeometry, lineMaterial);
+      line.frustumCulled = false;
+      line.visible = false;
+      this.scene.add(line);
+
+      const bobber = new THREE.Group();
+      bobber.visible = false;
+      bobber.add(new THREE.Mesh(bobberGeometry, bobberMaterial));
+
+      const haloMaterial = new THREE.SpriteMaterial({
+        map: halo,
+        color: 0xffa07a,
+        transparent: true,
+        depthWrite: false,
+        opacity: 0.7,
+        blending: THREE.AdditiveBlending,
+      });
+      const bobberHalo = new THREE.Sprite(haloMaterial);
+      bobberHalo.scale.setScalar(0.9);
+      bobber.add(bobberHalo);
+
+      const ripple = new THREE.Mesh(rippleGeometry, rippleMaterial);
+      ripple.rotation.x = -Math.PI / 2;
+      ripple.position.y = -0.19;
+      bobber.add(ripple);
+      this.scene.add(bobber);
+
+      const resting = -0.55;
+      rod.rotation.x = resting;
+
+      this.fishers.push({
+        id: fisher.id,
+        rod,
+        rodTip,
+        line,
+        linePositions,
+        bobber,
+        bobberHalo,
+        ripple,
+        phase: fisher.phase,
+        bait: null,
+        hook: null,
+        reel: null,
+        reeledBaitId: null,
+        angle: resting,
+        targetAngle: resting,
+      });
     }
   }
 
